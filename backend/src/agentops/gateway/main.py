@@ -72,6 +72,7 @@ def build_container(
             http,
             max_body_bytes=settings.max_request_body_bytes,
             trusted_proxy_hops=settings.trusted_proxy_hops,
+            trusted_networks=settings.proxy_networks,
         ),
         hub=WebSocketHub(
             TokenCodec.from_settings(settings),
@@ -194,7 +195,7 @@ def create_gateway_app(
         if principal is not None:
             key, limit = f"gw:user:{principal.subject}", settings.rate_limit_authenticated_per_minute
         else:
-            ip = client_address(request, settings.trusted_proxy_hops)
+            ip = client_address(request, settings.trusted_proxy_hops, settings.proxy_networks)
             key, limit = f"gw:ip:{ip}", settings.rate_limit_anonymous_per_minute
         result = await container.rate_limiter.hit(key, limit=limit, window_seconds=60)
         if not result.allowed:

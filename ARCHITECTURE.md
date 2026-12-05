@@ -340,7 +340,8 @@ The notification service turns incident and approval events into in-app notifica
 | Prompt injection | Untrusted content is delimited and labeled; injection heuristics flag suspicious content; the model never holds write capability; tool arguments are schema-validated. |
 | Audit | Every login, permission denial, approval decision, MCP tool call and remediation is recorded with actor, outcome and correlation ID. |
 | Secrets | Read from environment / Docker secrets / Kubernetes Secrets; never committed. `.env.example` contains placeholders only. |
-| Transport | TLS termination at the ingress in Kubernetes; CORS restricted to configured origins. |
+| Transport | TLS termination at the ingress in Kubernetes; CORS restricted to configured origins. The dashboard is served by nginx on the same origin as the API (`/api`, `/ws` proxied) under a strict CSP. |
+| Client IPs | The gateway honours X-Forwarded-For only from `TRUSTED_PROXY_NETWORKS` (the dashboard's nginx); services behind it trust a fixed number of hops, so rate limits and audit records see the real client and direct clients cannot spoof it. |
 
 ## 9. Cross-Cutting Concerns
 

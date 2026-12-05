@@ -2,7 +2,9 @@
 
 AgentOps is an open-source platform that monitors distributed microservices, detects incidents from logs and metrics, investigates them with a tool-using AI agent (LangGraph + MCP + RAG), and resolves them through **human-approved**, allowlisted remediation actions.
 
-> **Project status: Phase 6 of 8 complete** — the backend runs the whole loop: fault → detection → AI investigation with RAG → human approval → remediation through MCP → verified recovery → resolution → report, with notifications along the way. The React dashboard (Phase 7) and Kubernetes manifests plus final hardening (Phase 8) are designed (see [ARCHITECTURE.md](ARCHITECTURE.md)) but **not implemented yet**; until then everything is driven through the API. Progress is tracked in [TASKS.md](TASKS.md).
+> **Project status: Phase 7 of 8 complete** — the platform runs the whole loop (fault → detection → AI investigation with RAG → human approval → remediation through MCP → verified recovery → resolution → report, with notifications) and ships a real-time React dashboard for all of it. Kubernetes manifests and the final security and documentation pass (Phase 8) are **not implemented yet**. Progress is tracked in [TASKS.md](TASKS.md).
+
+![Overview](docs/images/dashboard-overview.png)
 
 ## Features
 
@@ -30,13 +32,14 @@ AgentOps is an open-source platform that monitors distributed microservices, det
 | **Human-in-the-loop remediation** | The agent requests an approval per proposed action and pauses (`awaiting_approval`, checkpointed in PostgreSQL, survives restarts). A decision resumes it: approved actions are executed through MCP, recovery is verified against a fresh healthy metrics snapshot, and the incident is resolved — or marked failed / handed back. Rejections, expiry and manual resolution are handled. |
 | **Notifications** | In-app inbox (broadcast or role-and-above audiences, per-user read state) for incidents created / escalated / failed / resolved, approvals and remediation results; signed webhooks (HMAC-SHA256), Slack and email channels with a durable retry queue, SSRF protection and a test endpoint; live push over the gateway WebSocket. |
 | **Approvals and reports** | Approval requests with reasoning, expected impact, risk and evidence; approve/reject with audit; expiry; the MCP server claims an approval atomically for exactly one execution with exactly the approved parameters. Versioned incident reports (executive summary, timeline, root cause, evidence, remediation, outcome, recommendations) composed only from stored facts, generated on every resolution, exported as Markdown or PDF. |
+| **Dashboard** | React + TypeScript, dark, real-time over WebSocket: overview KPIs and charts, live log explorer, services with metrics, dependency graph and fault simulation, incidents with AI analysis, timeline, evidence and reports, approval center, agent execution timeline, knowledge base management and search, MCP tool registry, audit log, settings (rules, notification channels, users). Every number comes from the API; permissions shape the UI. Served by nginx on the same origin as the API under a strict CSP. |
 | **Event backbone** | Versioned Kafka event contracts (Pydantic), envelope with correlation IDs, idempotent consumers, exponential backoff with jitter, dead-letter topics, manual offset commits. |
 | **Operability** | Structured JSON logs, correlation IDs across HTTP/Kafka, RFC 9457 problem+json errors, `/health/live` + `/health/ready` (dependency checks), Prometheus `/metrics`, graceful shutdown, production config guards. |
 | **Infrastructure** | Docker Compose (PostgreSQL, Redis, Kafka KRaft + topic init, Qdrant, Prometheus, Grafana with a provisioned platform dashboard), per-service Dockerfiles (non-root, health checks), Alembic migrations, Makefile, GitHub Actions CI (lint, mypy strict, tests, integration tests, migration drift check, Compose smoke test). |
 
 ### Planned (designed, not yet implemented)
 
-React dashboard (Phase 7) · Kubernetes manifests, security review and final documentation (Phase 8). See [TASKS.md](TASKS.md) for the phase plan.
+Kubernetes manifests, runtime LLM settings from the dashboard, security review and final documentation (Phase 8). See [TASKS.md](TASKS.md) for the phase plan.
 
 ## Architecture
 
@@ -83,6 +86,15 @@ No `.env` is required for local use; to customise, copy `.env.example` to `.env`
 | http://localhost:9090 | Prometheus |
 
 Demo accounts are created on first start from [deploy/bootstrap/bootstrap.json](deploy/bootstrap/bootstrap.json); their passwords come from `DEMO_ADMIN_PASSWORD`, `DEMO_ENGINEER_PASSWORD` and `DEMO_VIEWER_PASSWORD` (development defaults are in `docker-compose.yml` — **change them for anything but local use**).
+
+Open the dashboard at **http://localhost:3000** and sign in with one of the demo accounts from
+`deploy/bootstrap/bootstrap.json` (passwords from `.env`, defaults in `docker-compose.yml`). The API stays available
+directly at http://localhost:8000.
+
+<p>
+  <img src="docs/images/dashboard-agent-run.png" alt="Agent execution timeline" width="49%">
+  <img src="docs/images/dashboard-services.png" alt="Dependency graph and fault simulation" width="49%">
+</p>
 
 ### Try the demo environment
 
@@ -163,6 +175,8 @@ make run-rag        # knowledge base on :8006 (QDRANT_URL)
 make run-mcp        # MCP server on :8007 (Streamable HTTP)
 make run-mcp-stdio  # MCP server over stdio (SERVICE_CLIENT_ID/SECRET)
 make run-notifications  # notification service on :8008
+make fe-install && make fe-dev   # dashboard on :5173, proxying /api and /ws to the gateway on :8000
+make fe-check       # dashboard type-check + tests
 make run-demo role=order port=9002   # one demo service
 ```
 
@@ -214,6 +228,8 @@ All services read environment variables (see [.env.example](.env.example) and `b
 | `REQUEST_APPROVALS` | `true` | agent: request approvals for proposed actions and continue after the decision (`false`: analysis only) |
 | `VERIFY_TIMEOUT_SECONDS` / `VERIFY_INTERVAL_SECONDS` | `180` / `10` | agent: how long / how often to check recovery after an action |
 | `DASHBOARD_URL` | `http://localhost:3000` | notification service: base URL for links |
+| `DASHBOARD_PORT` | `3000` | host port of the dashboard (Compose) |
+| `TRUSTED_PROXY_NETWORKS` | — (Compose: the dashboard's address) | gateway: proxies allowed to set X-Forwarded-For |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` | — / `587` | notification service: email channel |
 | `WEBHOOK_ALLOWED_PRIVATE_HOSTS` | — | notification service: hosts webhooks may reach despite private addresses |
 | `DELIVERY_MAX_ATTEMPTS` | `5` | notification service: delivery retries before giving up |
@@ -279,8 +295,8 @@ Every service serves OpenAPI at `/docs`. Public endpoints are documented in [doc
 | 4 | AI agent and RAG | ✅ Done |
 | 5 | MCP integration | ✅ Done |
 | 6 | Human approval and remediation | ✅ Done |
-| 7 | Frontend dashboard | ⏳ Next |
-| 8 | Testing, security, documentation | Planned |
+| 7 | Frontend dashboard | ✅ Done |
+| 8 | Testing, security, documentation | ⏳ Next |
 
 ## License
 

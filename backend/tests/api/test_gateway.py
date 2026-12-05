@@ -133,6 +133,27 @@ class TestProxy:
         await gateway.get("/api/v1/logs", headers={**bearer(make_token()), "X-Forwarded-For": "6.6.6.6"})
         assert upstream.requests[-1].headers["x-forwarded-for"] == "198.51.100.10"
 
+    @pytest.mark.parametrize(
+        ("networks", "expected"),
+        [("198.51.100.10/32", "203.0.113.7, 198.51.100.10"), ("172.30.250.250/32", "198.51.100.10")],
+    )
+    async def test_forwarded_for_is_kept_only_from_trusted_proxies(
+        self,
+        gateway_settings: GatewaySettings,
+        container_factory: Callable[[GatewaySettings], GatewayContainer],
+        upstream: UpstreamRecorder,
+        make_token: Callable[..., str],
+        networks: str,
+        expected: str,
+    ) -> None:
+        settings = gateway_settings.model_copy(update={"trusted_proxy_hops": 1, "trusted_proxy_networks": networks})
+        app = create_gateway_app(settings, container_factory=container_factory)
+        async with LifespanManager(app) as manager:
+            transport = httpx.ASGITransport(app=manager.app, client=("198.51.100.10", 5555))
+            async with httpx.AsyncClient(transport=transport, base_url="http://gateway") as client:
+                await client.get("/api/v1/logs", headers={**bearer(make_token()), "X-Forwarded-For": "203.0.113.7"})
+        assert upstream.requests[-1].headers["x-forwarded-for"] == expected
+
     async def test_public_routes_do_not_require_a_token(self, gateway: httpx.AsyncClient) -> None:
         response = await gateway.post("/api/v1/auth/login", json={"email": "a@b.co", "password": "x"})
         assert response.json()["upstream"] == "auth-service"

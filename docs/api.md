@@ -104,9 +104,9 @@ is resolved (or marked `FAILED` / handed back as `OPEN`).
 | GET | `/agent/settings` | `agent:read` | provider, model, base URL, limits, remediation allowlist; the API key is never returned (`api_key_configured`) |
 | POST | `/agent/settings/test` | `settings:write` | connectivity check against the configured provider (`503` with the provider error on failure) |
 
-Configuration is read from the environment (`LLM_*`, `AGENT_*`; see `.env.example`). Changing it at runtime
-from the dashboard (`PUT /agent/settings`, with the API key stored encrypted) is planned with the settings page
-in Phase 7.
+Configuration is read from the environment (`LLM_*`, `AGENT_*`; see `.env.example`); the dashboard's settings page
+shows it read-only and runs the connection test. Changing the provider at runtime (`PUT /agent/settings` with the API
+key stored encrypted) is not implemented: change the environment and restart the agent service.
 
 ## RAG Service
 

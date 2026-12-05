@@ -5,12 +5,15 @@ from functools import lru_cache
 from pydantic import Field
 
 from agentops.common.config import BaseServiceSettings
+from agentops.common.net import Network, parse_networks
 
 
 class GatewaySettings(BaseServiceSettings):
     service_name: str = "api-gateway"
     #: The gateway is the edge; set to 1+ when running behind an ingress/load balancer you control.
     trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
+    #: Proxies allowed to set X-Forwarded-For (comma-separated CIDRs, e.g. the dashboard's nginx). Empty: any peer.
+    trusted_proxy_networks: str = ""
 
     auth_service_url: str = "http://auth-service:8001"
     log_service_url: str = "http://log-service:8002"
@@ -46,6 +49,10 @@ class GatewaySettings(BaseServiceSettings):
                 name, url = pair.split("=", 1)
                 mapping[name.strip()] = url.strip().rstrip("/")
         return mapping
+
+    @property
+    def proxy_networks(self) -> tuple[Network, ...]:
+        return parse_networks(self.trusted_proxy_networks)
 
 
 @lru_cache

@@ -81,6 +81,20 @@ run-notifications: ## Run the notification service on :8008
 run-demo: ## Run one demo service: make run-demo role=order port=9002
 	DEMO_ROLE=$(role) SERVICE_NAME=$(role)-service PORT=$(port) $(UV) run python -m agentops.demo
 
+# --- Dashboard ------------------------------------------------------------------------------------
+.PHONY: fe-install fe-dev fe-check fe-build
+fe-install: ## Install dashboard dependencies (npm ci)
+	cd frontend && npm ci
+
+fe-dev: ## Dashboard dev server on :5173 (proxies /api and /ws to AGENTOPS_GATEWAY, default :8000)
+	cd frontend && npm run dev
+
+fe-check: ## Type-check and test the dashboard
+	cd frontend && npm run typecheck && npm test
+
+fe-build: ## Production build of the dashboard into frontend/dist
+	cd frontend && npm run build
+
 # --- Docker Compose --------------------------------------------------------------------------------
 .PHONY: up up-infra down logs ps clean
 up: ## Build and start the full stack

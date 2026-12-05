@@ -44,7 +44,7 @@ x-demo-service: &demo-service
 
 x-demo-env: &demo-env
   <<: *backend-env
-  TRUSTED_PROXY_HOPS: "1"
+  TRUSTED_PROXY_HOPS: "2"
   USER_SERVICE_URL: http://user-service:9001
   INVENTORY_SERVICE_URL: http://inventory-service:9004
   PAYMENT_SERVICE_URL: http://payment-service:9003
@@ -230,7 +230,9 @@ services:
     environment:
       <<: *backend-env
       SERVICE_NAME: auth-service
-      TRUSTED_PROXY_HOPS: "1"
+      # Requests arrive via [dashboard nginx ->] gateway; the gateway drops X-Forwarded-For from untrusted peers,
+      # so the client is the second-to-last entry via the dashboard and the only entry otherwise.
+      TRUSTED_PROXY_HOPS: "2"
       BOOTSTRAP_CONFIG_FILE: /config/bootstrap.json
       DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-Admin!Pass2026}
       DEMO_ENGINEER_PASSWORD: ${DEMO_ENGINEER_PASSWORD:-Engineer!Pass2026}
@@ -497,7 +499,9 @@ services:
     environment:
       <<: *backend-env
       SERVICE_NAME: api-gateway
-      TRUSTED_PROXY_HOPS: "0"
+      # Only the dashboard's nginx (fixed address below) may set X-Forwarded-For; direct clients cannot spoof it.
+      TRUSTED_PROXY_HOPS: "1"
+      TRUSTED_PROXY_NETWORKS: 172.30.250.250/32
     depends_on:
       auth-service: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -507,9 +511,31 @@ services:
       resources:
         limits: { cpus: "0.5", memory: 256M }
 
+  # ---------------------------------------------------------------------------------------------
+  # Dashboard: React build served by nginx, which proxies /api and /ws to the gateway (same origin).
+  # ---------------------------------------------------------------------------------------------
+  dashboard:
+    build:
+      context: ./frontend
+    image: agentops/dashboard:local
+    restart: unless-stopped
+    depends_on:
+      api-gateway: { condition: service_healthy }
+    ports:
+      - "${DASHBOARD_PORT:-3000}:8080"
+    networks:
+      agentops:
+        ipv4_address: 172.30.250.250
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 64M }
+
 networks:
   agentops:
     name: agentops
+    ipam:
+      config:
+        - subnet: 172.30.250.0/24
   runtime:
     name: agentops-runtime
     internal: true

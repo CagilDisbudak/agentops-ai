@@ -122,7 +122,7 @@ Notes:
 
 Notes:
 - `POST /incidents/{ref}/investigate` from the original contract is replaced by `POST /agent/runs {incident}`.
-- `IncidentReport` and the approval / execution / verification nodes belong to Phase 6; `PUT /agent/settings` (runtime provider changes with an encrypted key) to the Phase 7 settings page.
+- `IncidentReport` and the approval / execution / verification nodes belong to Phase 6. Runtime provider changes (`PUT /agent/settings` with an encrypted key) are still open (see Phase 8).
 - Found and fixed while testing: GitHub import accepted `owner/..` and `..` in `ref`, which reached the GitHub API path (traversal to other endpoints); names and refs are now validated and path segments encoded.
 - Empty environment variables (e.g. `LLM_API_KEY=` from Compose) now count as unset for all services (`env_ignore_empty`).
 
@@ -171,11 +171,24 @@ Notes:
 
 ## Phase 7 — Frontend dashboard
 
-- [ ] Vite + React + TS + Tailwind + shadcn/ui scaffold, auth flow, API client
-- [ ] All 12 pages (FR-UI-1) with live data and WebSocket updates
-- [ ] Overview KPIs and charts (FR-UI-2)
-- [ ] Dependency graph, fault simulation panel, approval center
-- [ ] Production build served by nginx container
+- [x] Vite 8 + React 19 + TypeScript (strict) + Tailwind 4 + TanStack Query + React Router; UI primitives written in the shadcn/ui style (no generator download)
+- [x] Auth flow: login, session restore from the refresh token after reload, single-flight refresh on 401, logout, permission-aware navigation and controls
+- [x] All 12 pages (FR-UI-1) on live API data: Login, Overview, Live Log Explorer, Services, Incidents, Incident Details, Agent Execution Timeline, Knowledge Base, MCP Tool Registry, Approval Center, Audit Logs, Settings
+- [x] Overview KPIs (FR-UI-2): active incidents, healthy and failed services, MTTD, MTTR, error rate, p95 latency, agent executions, LLM tokens, request rate; charts for per-service error rate, log volume and token usage
+- [x] Real-time: one shared WebSocket (first-frame auth, re-auth on token rotation, backoff reconnect), cache invalidation per channel, live log tail, notification bell
+- [x] Dependency graph (layered SVG), fault simulation panel, approval center with decision dialogs, incident lifecycle actions, report export (Markdown/PDF), knowledge upload/replace/re-index/delete/GitHub import/search/ask, rules, notification channels and user management
+- [x] Loading skeletons, empty states and problem+json error states with correlation ids on every page; responsive layout with a mobile sidebar
+- [x] Production image: multi-stage build, unprivileged nginx, same-origin `/api` + `/ws` proxy, strict CSP and security headers, SPA fallback, asset caching, health check; Compose service on :3000
+- [x] Gateway: `TRUSTED_PROXY_NETWORKS` — X-Forwarded-For is honoured only from the dashboard's nginx (fixed address in Compose), so direct clients cannot spoof their IP and dashboard users do not share one login rate-limit bucket; auth and demo services trust two hops
+- [x] CI: `frontend` job (type-check, tests, build); `compose-smoke` checks the dashboard, its CSP, client-side route fallback and the proxied login
+- [x] Tests: 20 dashboard tests (client refresh and errors, WebSocket manager, utilities, login, approval decisions, permissions, incident detail); backend 358 passing on PostgreSQL + Redis (357 + 1 PostgreSQL-only skipped on SQLite)
+- [x] Real-browser check (Chrome via Playwright) against locally running services: every page rendered, incident created and investigated through the UI (agent → MCP over HTTP), a real fault injected; production build verified through nginx (CSP, WebSocket, reload, deep links) — no console errors
+- [ ] Runtime LLM settings from the dashboard (`PUT /agent/settings`, encrypted key) — moved to Phase 8
+- [ ] Dashboard against the full Docker stack (covered by CI `compose-smoke`, not yet run)
+
+Notes:
+- Light theme is not provided; the dashboard is dark by design.
+- The browser check ran without Kafka and Qdrant: cross-service events and the knowledge base were unavailable there (the knowledge page showed its error state).
 
 ## Phase 8 — Testing, security, documentation
 
