@@ -4,57 +4,64 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /*
- * Visual system: a quiet, neutral operations tool. Grey surfaces separated by 1px borders, one dark primary
- * colour for actions, a blue reserved for links and focus, and red / amber / green used only to show status.
- * No gradients, glass or glow; motion only where it carries meaning.
+ * Visual system: "mission control". A near-black ground, quiet panels separated by 1px lines, and colour that
+ * always means something: mint = healthy, amber = a person has to decide, red = a problem, violet = the AI is
+ * speaking or working. Space Grotesk for headlines and big numbers, Inter for text, JetBrains Mono for IDs,
+ * times and measurements. Motion only on live things (traffic on the service map, a pulse on what needs you).
+ * Dark is the default; the light theme keeps the same structure and meanings.
  */
 @theme {
-  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --font-sans: "Inter Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Space Grotesk Variable", "Inter Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 
-  /* Light theme (default). Text colours meet WCAG AA contrast on the surfaces. */
-  --color-surface-0: #fafafa; /* page, sidebar, quiet fills */
-  --color-surface-1: #ffffff; /* panels, header, inputs */
-  --color-surface-2: #f4f4f5; /* hover, selected */
-  --color-surface-3: #e4e4e7; /* tracks, strong fills */
-  --color-border: #e4e4e7;
-  --color-fg: #18181b;
-  --color-muted: #6b6b74;
-  --color-primary: #18181b;
-  --color-primary-fg: #ffffff;
-  --color-accent: #1d4ed8; /* links and focus */
-  --color-accent-strong: #18181b;
+  /* Dark theme (default). Text colours meet WCAG AA contrast on the surfaces. */
+  --color-surface-0: #07080a; /* page */
+  --color-surface-1: #0d0f13; /* panels, header, inputs */
+  --color-surface-2: #14171c; /* hover, selected */
+  --color-surface-3: #1f232a; /* tracks, strong fills */
+  --color-border: #1d2128;
+  --color-border-strong: #2a2f38;
+  --color-fg: #edeff2;
+  --color-muted: #9198a3;
+  --color-primary: #edeff2;
+  --color-primary-fg: #07080a;
+  --color-accent: #7aa2ff; /* links and focus */
+  --color-accent-strong: #edeff2;
 
-  --color-ok: #15803d;
-  --color-warn: #b45309;
-  --color-bad: #dc2626;
-  --color-critical: #9f1239;
-  --color-info: #2563eb;
+  --color-ok: #3ddc97;
+  --color-warn: #ffb547;
+  --color-bad: #ff5d5d;
+  --color-critical: #ff6b9a;
+  --color-info: #7aa2ff;
+  --color-ai: #a98bff;
 }
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 }
 
-/* Dark theme */
-:root[data-theme="dark"] {
-  --color-surface-0: #111113;
-  --color-surface-1: #0a0a0b;
-  --color-surface-2: #1c1c1f;
-  --color-surface-3: #2a2a2e;
-  --color-border: #26262a;
-  --color-fg: #f4f4f5;
-  --color-muted: #a1a1aa;
-  --color-primary: #f4f4f5;
-  --color-primary-fg: #0a0a0b;
-  --color-accent: #60a5fa;
-  --color-accent-strong: #f4f4f5;
-  --color-ok: #4ade80;
-  --color-warn: #fbbf24;
-  --color-bad: #f87171;
-  --color-critical: #fb7185;
-  --color-info: #60a5fa;
-  color-scheme: dark;
+/* Light theme */
+:root[data-theme="light"] {
+  --color-surface-0: #f6f7f9;
+  --color-surface-1: #ffffff;
+  --color-surface-2: #eef0f3;
+  --color-surface-3: #e2e5ea;
+  --color-border: #e3e6eb;
+  --color-border-strong: #cfd4db;
+  --color-fg: #0b0d10;
+  --color-muted: #5b6270;
+  --color-primary: #0b0d10;
+  --color-primary-fg: #ffffff;
+  --color-accent: #2952cc;
+  --color-accent-strong: #0b0d10;
+  --color-ok: #0b7a54;
+  --color-warn: #b45309;
+  --color-bad: #d92d2d;
+  --color-critical: #be123c;
+  --color-info: #2563eb;
+  --color-ai: #6d4ae0;
+  color-scheme: light;
 }
 
 @layer base {
@@ -66,19 +73,102 @@
   body {
     background-color: var(--color-surface-0);
     color: var(--color-fg);
+    font-family: var(--font-sans);
     font-size: 14px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv11", "ss01";
   }
   ::selection {
-    background: color-mix(in oklab, var(--color-accent) 25%, transparent);
+    background: color-mix(in oklab, var(--color-accent) 30%, transparent);
   }
   * {
     scrollbar-color: var(--color-surface-3) transparent;
   }
   :focus-visible {
-    outline: 2px solid color-mix(in oklab, var(--color-accent) 60%, transparent);
-    outline-offset: 1px;
+    outline: 2px solid color-mix(in oklab, var(--color-accent) 70%, transparent);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* A faint dotted grid behind hero areas. */
+  .ao-dots {
+    background-image: radial-gradient(color-mix(in oklab, var(--color-fg) 7%, transparent) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+  /* Traffic moving along a line of the service map. */
+  .ao-flow {
+    stroke-dasharray: 2 12;
+    animation: ao-flow 1.4s linear infinite;
+  }
+  .ao-flow-slow {
+    animation-duration: 3.4s;
+  }
+  /* A live dot: a ring that keeps spreading out. Colour comes from `color`. */
+  .ao-ping {
+    animation: ao-ping 1.8s ease-out infinite;
+  }
+  /* A healthy node breathing softly. */
+  .ao-breathe {
+    animation: ao-breathe 3.6s ease-in-out infinite;
+  }
+  /* Shock waves around a failing node. */
+  .ao-shock {
+    animation: ao-shock 2.4s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+  }
+  .ao-shock-late {
+    animation-delay: 1.2s;
+  }
+  /* A light sweeping over a finished bar. */
+  .ao-sweep {
+    background-image: linear-gradient(90deg, transparent 0%, color-mix(in oklab, white 35%, transparent) 50%, transparent 100%);
+    background-size: 40% 100%;
+    background-repeat: no-repeat;
+    animation: ao-sweep 3.2s ease-in-out infinite;
+  }
+}
+
+@keyframes ao-flow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+@keyframes ao-ping {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, currentColor 60%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 10px color-mix(in oklab, currentColor 0%, transparent);
+  }
+}
+@keyframes ao-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-ok) 0%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 4px color-mix(in oklab, var(--color-ok) 7%, transparent),
+      0 0 36px color-mix(in oklab, var(--color-ok) 12%, transparent);
+  }
+}
+@keyframes ao-shock {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+@keyframes ao-sweep {
+  0% {
+    background-position: -60% 0;
+  }
+  100% {
+    background-position: 160% 0;
   }
 }
 

@@ -1,28 +1,29 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Bot, CheckCircle2, ChevronRight, FileDown, FileText, Languages, Loader2, MessageSquare, ShieldAlert, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Bot, Check, CheckCircle2, ChevronDown, ChevronRight, FileDown, FileText, Languages, Loader2, MessageSquare, ShieldAlert, ShieldCheck } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { agent, approvals, incidents, keys, reports } from "@/api/endpoints";
-import type { Incident, IncidentStatus, RemediationPlan, RootCauseAnalysis } from "@/api/types";
+import type { Incident, IncidentStatus, RemediationPlan, RootCauseAnalysis, TimelineEvent } from "@/api/types";
 import { useAuth } from "@/auth/AuthContext";
 import { ApprovalCard } from "@/components/ApprovalCard";
 import { IncidentStatusBadge, RunStatusBadge, SeverityBadge } from "@/components/badges";
 import {
   Badge,
+  Band,
+  BigValue,
   Button,
   Callout,
   Card,
   CardHeader,
+  ConfidenceRing,
   Dialog,
-  Dot,
   EmptyState,
   ErrorState,
   Field,
   InfoTip,
   InlineError,
   KeyValue,
-  Meter,
   QueryView,
   Section,
   Select,
@@ -32,15 +33,16 @@ import {
   Stepper,
   Tabs,
   Textarea,
-  type Tone,
 } from "@/components/ui";
 import { useLiveInvalidate } from "@/hooks/useLive";
-import { useI18n, useT } from "@/i18n";
-import { formatDateTime, formatDuration, formatTime, timeAgo } from "@/lib/format";
+import { type MessageKey, useI18n, useT } from "@/i18n";
+import { cn } from "@/lib/cn";
+import { formatDateTime, formatDuration, formatPercentWhole, formatSpan, formatTime, timeAgo } from "@/lib/format";
 import { localizeAnalysis, localizePlan } from "@/lib/localize";
 import { TRANSITIONS } from "@/lib/incidents";
 import { actionSentence, confidenceWords, evidenceKind, groupEvidence, humanizeActions, incidentSteps, incidentTitle, nextStep, riskWords, ruleName, stageIndex, STATUS_KEYS } from "@/lib/narrative";
 import { P } from "@/lib/permissions";
+import { groupPhases, milestones, type Phase, type PhaseGroup, secondsBetween, SIGNAL_EVENTS } from "@/lib/story";
 
 type Tab = "timeline" | "evidence" | "approvals" | "report" | "runs";
 
@@ -101,69 +103,90 @@ function Analysis({ incident, language, onInvestigate, investigating, translatio
     );
   }
   const words = confidenceWords(analysis.confidence, t);
+  const percent = Math.round(analysis.confidence * 100);
   const grouped = groupEvidence(analysis.evidence);
-  const topEvidence = grouped.slice(0, 5);
-  const hiddenEvidence = grouped.slice(5).reduce((n, g) => n + g.count, 0);
+  const topEvidence = grouped.slice(0, 6);
+  const hiddenEvidence = grouped.slice(6).reduce((n, g) => n + g.count, 0);
   return (
-    <Card>
-      <CardHeader title={t("incident.analysis.title")} actions={translationSwitch} />
-      <div className="space-y-5 p-4">
-        {analysis.prompt_injection_detected && (
-          <p className="flex items-start gap-2 rounded-md border border-warn/30 bg-warn/5 px-3 py-2 text-[13px]">
-            <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden />
-            <span>{t("incident.injection")}</span>
-          </p>
-        )}
-        <Section title={t("incident.whatHappened")}>
-          <p>{analysis.summary}</p>
-        </Section>
-        <Section title={t("incident.likelyCause")} tip={t("incident.likelyCause.tip")}>
-          <p className="font-medium">{analysis.primary_hypothesis.title}</p>
-          {analysis.primary_hypothesis.description !== analysis.summary && (
-            <p className="mt-0.5 text-muted">{analysis.primary_hypothesis.description}</p>
-          )}
-          <div className="mt-2 flex items-center gap-3">
-            <Meter value={analysis.confidence} tone={words.tone === "ok" ? "neutral" : words.tone} className="w-28" />
-            <span className="text-[13px] tabular-nums">
-              {t("incident.confidence", { n: Math.round(analysis.confidence * 100) })} · <span className="text-muted">{words.label}</span>
-            </span>
-            <InfoTip text={t("incident.confidence.tip")} />
-          </div>
-        </Section>
-        {topEvidence.length > 0 && (
-          <Section title={t("incident.why")} tip={t("incident.why.tip")}>
-            <ul className="divide-y divide-border rounded-md border border-border">
-              {topEvidence.map(({ item, count }) => (
-                <li key={item.evidence_id} className="flex items-baseline gap-3 px-3 py-2 text-[13px]">
-                  <Badge className="w-20 shrink-0 justify-center">{evidenceKind(item.evidence_id, t)}</Badge>
-                  <span className="min-w-0 flex-1">{item.relevance}</span>
-                  {count > 1 && <span className="shrink-0 text-xs tabular-nums text-muted">×{count}</span>}
-                </li>
-              ))}
-            </ul>
-            {hiddenEvidence > 0 && <p className="mt-1.5 text-xs text-muted">{t("incident.moreEvidence", { n: hiddenEvidence })}</p>}
-          </Section>
-        )}
-        {analysis.alternative_hypotheses.length > 0 && (
-          <details className="group text-[13px]">
-            <summary className="flex cursor-pointer list-none items-center gap-1 text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
-              <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden />
-              {t("incident.alternatives", { n: analysis.alternative_hypotheses.length })}
-            </summary>
-            <ul className="mt-2 space-y-2 border-l border-border pl-4">
-              {analysis.alternative_hypotheses.map((h) => (
-                <li key={h.title}>
-                  <span className="font-medium">{h.title}</span>
-                  {h.likelihood !== undefined && <span className="ml-2 text-muted">{t("incident.likelihood", { n: Math.round(h.likelihood * 100) })}</span>}
-                  <p className="text-muted">{h.description}</p>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
+    <Card className="flex flex-col gap-8 p-5 sm:p-8">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 className="flex items-center gap-2.5 font-display text-[22px] font-semibold tracking-tight">
+          <span className="flex size-7 items-center justify-center rounded-lg bg-ai/15 text-ai">
+            <Bot className="size-4" aria-hidden />
+          </span>
+          {t("incident.analysis.title")}
+        </h2>
+        {translationSwitch}
       </div>
+      {analysis.prompt_injection_detected && (
+        <p className="flex items-start gap-2 rounded-xl border border-warn/30 bg-warn/5 px-3.5 py-2.5 text-[13px]">
+          <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden />
+          <span>{t("incident.injection")}</span>
+        </p>
+      )}
+      <Section title={t("incident.whatHappened")}>
+        <p className="text-lg leading-relaxed text-pretty">{analysis.summary}</p>
+      </Section>
+      <section className="flex flex-wrap items-center gap-x-7 gap-y-4 rounded-[18px] border border-ai/30 bg-ai/[0.06] p-5 sm:p-6">
+        <ConfidenceRing value={analysis.confidence} label={formatPercentWhole(percent)} size={88} />
+        <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-1.5">
+          <h3 className="flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ai">
+            {t("incident.likelyCause")}
+            <InfoTip text={t("incident.likelyCause.tip")} />
+          </h3>
+          <p className="font-display text-2xl font-semibold leading-tight tracking-tight">{analysis.primary_hypothesis.title}</p>
+          {analysis.primary_hypothesis.description !== analysis.summary && (
+            <p className="text-sm text-muted">{analysis.primary_hypothesis.description}</p>
+          )}
+          <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] tabular-nums">
+            <span>{t("incident.confidence", { n: percent })}</span> · <span className="text-muted">{words.label}</span>
+            <InfoTip text={t("incident.confidence.tip")} />
+          </p>
+        </div>
+      </section>
+      {topEvidence.length > 0 && (
+        <Section title={t("incident.why")} tip={t("incident.why.tip")}>
+          <ul className="mt-1 grid gap-3 sm:grid-cols-2">
+            {topEvidence.map(({ item, count }) => (
+              <li key={item.evidence_id} className="flex flex-col gap-2 rounded-[14px] border border-border bg-surface-0 p-4">
+                <span className="flex items-center justify-between gap-2">
+                  <span className={cn("text-xs font-medium", evidenceColor(item.evidence_id))}>{evidenceKind(item.evidence_id, t)}</span>
+                  {count > 1 && <span className="font-mono text-xs tabular-nums text-muted">×{count}</span>}
+                </span>
+                <span className="text-sm leading-relaxed">{item.relevance}</span>
+              </li>
+            ))}
+          </ul>
+          {hiddenEvidence > 0 && <p className="mt-2 text-xs text-muted">{t("incident.moreEvidence", { n: hiddenEvidence })}</p>}
+        </Section>
+      )}
+      {analysis.alternative_hypotheses.length > 0 && (
+        <details className="group text-[13px]">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="size-4 transition-transform group-open:rotate-90" aria-hidden />
+            {t("incident.alternatives", { n: analysis.alternative_hypotheses.length })}
+          </summary>
+          <ul className="mt-2 space-y-3">
+            {analysis.alternative_hypotheses.map((h) => (
+              <li key={h.title} className="rounded-xl border border-border px-4 py-3">
+                <span className="font-medium">{h.title}</span>
+                {h.likelihood !== undefined && <span className="ml-2 font-mono text-xs text-muted">{t("incident.likelihood", { n: Math.round(h.likelihood * 100) })}</span>}
+                <p className="mt-0.5 text-muted">{h.description}</p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </Card>
   );
+}
+
+/** Colour of an evidence label: problems red, measurements blue, knowledge (runbooks, past incidents) violet. */
+function evidenceColor(evidenceId: string): string {
+  if (evidenceId.startsWith("log:") || evidenceId.startsWith("incident_evidence:")) return "text-bad";
+  if (evidenceId.startsWith("metric:")) return "text-info";
+  if (evidenceId.startsWith("status:")) return "text-warn";
+  return "text-ai";
 }
 
 // -- right column ------------------------------------------------------------------------------------------
@@ -172,8 +195,16 @@ function ProposedFix({ plan: original, resolved, language }: { plan: Remediation
   const plan = original ? localizePlan(original, language).value : null;
   return (
     <Card>
-      <CardHeader title={resolved ? t("incident.fix.appliedTitle") : t("incident.fix.title")} />
-      <div className="p-4">
+      <CardHeader
+        title={resolved ? t("incident.fix.appliedTitle") : t("incident.fix.title")}
+        actions={resolved && plan && plan.actions.length > 0 && (
+          <Badge tone="ok">
+            <Check className="size-3" aria-hidden />
+            {t("incident.fix.success")}
+          </Badge>
+        )}
+      />
+      <div className="p-5">
         {!plan || plan.actions.length === 0 ? (
           <p className="text-[13px] text-muted">{t("incident.fix.none")}</p>
         ) : (
@@ -181,8 +212,8 @@ function ProposedFix({ plan: original, resolved, language }: { plan: Remediation
             {plan.actions.map((a, i) => {
               const risk = a.risk_level ? riskWords(a.risk_level, t) : null;
               return (
-                <li key={i} className="space-y-1.5 text-[13px]">
-                  <p className="text-sm font-medium">{actionSentence(a.action, a.parameters, t)}</p>
+                <li key={i} className="space-y-2 text-[13px]">
+                  <p className="text-base font-semibold leading-snug">{actionSentence(a.action, a.parameters, t)}</p>
                   <p className="text-muted">{a.rationale}</p>
                   <p>
                     <span className="text-muted">{t("incident.fix.impact")}</span> {a.expected_impact}
@@ -211,8 +242,13 @@ function NextSteps({ analysis: original, language }: { analysis: RootCauseAnalys
   return (
     <Card>
       <CardHeader title={t("incident.nextSteps")} />
-      <ol className="list-decimal space-y-1 py-3 pl-8 pr-4 text-[13px]">
-        {analysis.recommended_next_steps.map((step) => <li key={step}>{step}</li>)}
+      <ol className="space-y-3 p-5">
+        {analysis.recommended_next_steps.map((step, i) => (
+          <li key={step} className="flex items-start gap-3 text-[13px] leading-relaxed">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-surface-2 font-mono text-xs text-muted">{i + 1}</span>
+            <span className="pt-0.5">{step}</span>
+          </li>
+        ))}
       </ol>
     </Card>
   );
@@ -223,7 +259,7 @@ function Details({ incident }: { incident: Incident }) {
   return (
     <Card>
       <CardHeader title={t("incident.details")} />
-      <div className="p-4">
+      <div className="p-5">
         <KeyValue
           items={[
             [t("incident.facts.detectedBy"), incident.rule_id ? ruleName(incident.rule_id, t) : t("incident.facts.manual", { by: incident.created_by ?? "?" })],
@@ -238,19 +274,62 @@ function Details({ incident }: { incident: Incident }) {
 }
 
 // -- tabs --------------------------------------------------------------------------------------------------
-const EVENT_TONE: Record<string, Tone> = {
-  created: "bad",
-  status_changed: "info",
-  severity_changed: "warn",
-  analysis_ready: "info",
-  approval_requested: "warn",
-  approval_approved: "ok",
-  approval_rejected: "neutral",
-  remediation_executed: "ok",
-  remediation_failed: "bad",
-  report_generated: "neutral",
-  comment: "neutral",
-};
+const PHASE_DOT: Record<Phase, string> = { detect: "bg-bad text-bad", investigate: "bg-ai text-ai", decide: "bg-warn text-warn", fix: "bg-ok text-ok", verify: "bg-ok text-ok" };
+
+function EventLine({ event, quiet }: { event: TimelineEvent; quiet?: boolean }) {
+  const t = useT();
+  return (
+    <p className={cn("flex gap-3 leading-relaxed", quiet ? "text-[13px] text-muted" : "text-[15px] text-fg")}>
+      <span className="w-[4.5rem] shrink-0 pt-0.5 font-mono text-xs text-muted" title={formatDateTime(event.occurred_at)}>{formatTime(event.occurred_at)}</span>
+      <span className="min-w-0">
+        {humanizeActions(event.message, t)}
+        <span className="text-muted"> · {event.actor}</span>
+      </span>
+    </p>
+  );
+}
+
+/** One phase of the incident: its key events, with repeated detector signals folded away. */
+function PhaseRow({ group }: { group: PhaseGroup }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const main = group.events.filter((e) => !SIGNAL_EVENTS.has(e.type));
+  const signals = group.events.filter((e) => SIGNAL_EVENTS.has(e.type));
+  const shownMain = main.length > 0 ? main : signals.slice(0, 1);
+  const folded = main.length > 0 ? signals : signals.slice(1);
+  const duration = secondsBetween(group.start, group.end);
+  return (
+    <li className="flex flex-wrap gap-x-8 gap-y-3 border-t border-border py-6 first:border-t-0 first:pt-0 last:pb-0">
+      <div className="flex flex-[0_1_260px] items-start gap-3.5">
+        <span className={cn("mt-1.5 size-3 shrink-0 rounded-full ring-[5px] ring-current/15", PHASE_DOT[group.phase])} aria-hidden />
+        <span className="flex flex-col gap-0.5">
+          <span className="text-base font-semibold">{t(`phase.${group.phase}` as MessageKey)}</span>
+          <span className="font-mono text-xs text-muted">
+            {formatTime(group.start)}
+            {duration !== null && duration >= 1 && ` → ${formatTime(group.end)} · ${formatSpan(duration)}`}
+          </span>
+        </span>
+      </div>
+      <div className="flex min-w-0 flex-[999_1_420px] flex-col items-start gap-2">
+        {shownMain.map((e) => (
+          <EventLine key={e.id} event={e} quiet={SIGNAL_EVENTS.has(e.type)} />
+        ))}
+        {open && folded.map((e) => <EventLine key={e.id} event={e} quiet />)}
+        {folded.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            className="mt-1 inline-flex min-h-9 items-center gap-2 rounded-full border border-dashed border-border-strong px-3 text-[13px] text-muted hover:border-fg/30 hover:text-fg"
+          >
+            <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden />
+            {open ? t("phase.hideSignals") : t("phase.signals", { n: folded.length })}
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
 
 function TimelinePanel({ incident }: { incident: Incident }) {
   const { can } = useAuth();
@@ -266,25 +345,22 @@ function TimelinePanel({ incident }: { incident: Incident }) {
     },
   });
   return (
-    <Card>
+    <Card className="overflow-hidden">
       <QueryView query={timeline}>
-        {(events) => (
-          <ol>
-            {events.map((e) => (
-              <li key={e.id} className="flex items-baseline gap-3 border-b border-border px-4 py-2 text-[13px] last:border-b-0">
-                <span className="w-16 shrink-0 font-mono text-xs text-muted" title={formatDateTime(e.occurred_at)}>{formatTime(e.occurred_at)}</span>
-                <Dot tone={EVENT_TONE[e.type] ?? "neutral"} className="translate-y-[-1px]" />
-                <span className="min-w-0 flex-1">
-                  {e.message}
-                  <span className="text-muted"> · {e.actor}</span>
-                </span>
-              </li>
-            ))}
-          </ol>
-        )}
+        {(events) =>
+          events.length === 0 ? (
+            <EmptyState title={t("incident.tab.timeline")} />
+          ) : (
+            <ol className="p-5 sm:p-8">
+              {groupPhases(events).map((group) => (
+                <PhaseRow key={`${group.phase}-${group.start}`} group={group} />
+              ))}
+            </ol>
+          )
+        }
       </QueryView>
       {can(P.incidentsWrite) && (
-        <div className="space-y-2 border-t border-border p-4">
+        <div className="space-y-2.5 border-t border-border bg-surface-0/60 p-5 sm:px-8">
           <Textarea aria-label={t("incident.comment")} placeholder={t("incident.comment.placeholder")} value={comment} onChange={(e) => setComment(e.target.value)} />
           <InlineError error={add.error} />
           <Button icon={<MessageSquare />} disabled={!comment.trim()} loading={add.isPending} onClick={() => add.mutate()}>
@@ -293,6 +369,47 @@ function TimelinePanel({ incident }: { incident: Incident }) {
         </div>
       )}
     </Card>
+  );
+}
+
+/** How the time from detection to verified recovery was spent, as one proportional bar. */
+function DurationStrip({ incident, events }: { incident: Incident; events: TimelineEvent[] }) {
+  const t = useT();
+  const m = milestones(incident, events);
+  const segments = [
+    { key: "ai", label: t("strip.ai"), from: m.detected, to: m.cause?.occurred_at, bar: "bg-ai", swatch: "bg-ai" },
+    { key: "decision", label: t("strip.decision"), from: m.requested?.occurred_at ?? m.cause?.occurred_at, to: m.decided?.occurred_at, bar: "bg-warn/85", swatch: "bg-warn" },
+    { key: "fix", label: t("strip.fix"), from: m.decided?.occurred_at, to: m.executed?.occurred_at, bar: "bg-ok", swatch: "bg-ok" },
+    { key: "verify", label: t("strip.verify"), from: m.executed?.occurred_at, to: m.resolved, bar: "ao-sweep bg-ok/55", swatch: "bg-ok/55" },
+  ]
+    .map((segment) => ({ ...segment, seconds: secondsBetween(segment.from, segment.to) }))
+    .filter((segment): segment is typeof segment & { seconds: number } => segment.seconds !== null);
+  if (!m.resolved || segments.length < 2) return null;
+  return (
+    <figure className="m-0 flex flex-col gap-3.5">
+      <figcaption className="flex justify-between gap-3 font-mono text-xs text-muted">
+        <span>{formatTime(m.detected)} · {t("strip.detected")}</span>
+        <span>{formatTime(m.resolved)} · {t("strip.verified")}</span>
+      </figcaption>
+      <div role="img" aria-label={segments.map((s) => `${s.label} ${formatSpan(s.seconds)}`).join(", ")} className="flex h-3.5 gap-1">
+        {segments.map((s, i) => (
+          <span
+            key={s.key}
+            className={cn("min-w-[18px] rounded-[3px]", s.bar, i === 0 && "rounded-l-full", i === segments.length - 1 && "rounded-r-full")}
+            style={{ flex: `${Math.max(s.seconds, 0.5)} 1 0` }}
+          />
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-x-8 gap-y-2">
+        {segments.map((s) => (
+          <span key={s.key} className="inline-flex items-center gap-2 text-sm text-muted">
+            <span className={cn("size-2.5 rounded-[3px]", s.swatch)} />
+            {s.label}
+            <b className="font-mono font-medium text-fg">{formatSpan(s.seconds)}</b>
+          </span>
+        ))}
+      </div>
+    </figure>
   );
 }
 
@@ -502,6 +619,12 @@ export default function IncidentDetailPage() {
     queryFn: () => approvals.list({ incident_id: incidentId, limit: 50 }),
     enabled: !!incidentId,
   });
+  // Same query as the timeline tab (shared cache): it also tells the story of how the time was spent.
+  const timeline = useQuery({
+    queryKey: keys.timeline(incidentId ?? ref),
+    queryFn: () => incidents.timeline(incidentId!),
+    enabled: !!incidentId,
+  });
   const investigate = useMutation({
     mutationFn: (id: string) => agent.start(id),
     onSuccess: (run) => navigate(`/agent/${run.id}`),
@@ -527,46 +650,63 @@ export default function IncidentDetailPage() {
   );
   const stepIcon = step.tone === "ok" ? <CheckCircle2 /> : step.tone === "bad" ? <AlertTriangle /> : i.status === "INVESTIGATING" || i.status === "RESOLVING" ? <Loader2 className="animate-spin" /> : <Bot />;
 
+  const resolvedIn = i.status === "RESOLVED" ? secondsBetween(i.created_at, i.resolved_at) : null;
+  const events = Array.isArray(timeline.data) ? timeline.data : [];
+  const strip = i.status === "RESOLVED" && events.length > 0 ? <DurationStrip incident={i} events={events} /> : null;
+
   return (
     <>
-      <nav className="mb-2 flex items-center gap-1 text-[13px] text-muted" aria-label={t("incident.back")}>
-        <Link to="/incidents" className="hover:text-fg">{t("nav.incidents")}</Link>
-        <ChevronRight className="size-3.5" aria-hidden />
-        <span className="font-mono text-xs text-fg">{i.key}</span>
-      </nav>
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight">{incidentTitle(i.title, t)}</h1>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted">
-            <SeverityBadge severity={i.severity} />
-            <IncidentStatusBadge status={i.status} />
-            <span>{i.affected_services.join(", ") || "–"}</span>
-            <span title={formatDateTime(i.created_at)}>{t("incident.detected", { when: timeAgo(i.created_at) })}</span>
+      <Band glow={i.status === "RESOLVED" ? "color-mix(in oklab, var(--color-ok) 9%, transparent)" : i.status === "AWAITING_APPROVAL" ? "color-mix(in oklab, var(--color-warn) 9%, transparent)" : "color-mix(in oklab, var(--color-bad) 10%, transparent)"} className="mb-8 lg:pb-12">
+        <nav className="mb-6 flex items-center gap-1.5 text-[13px] text-muted" aria-label={t("incident.back")}>
+          <Link to="/incidents" className="hover:text-fg">{t("nav.incidents")}</Link>
+          <span aria-hidden className="text-muted/60">/</span>
+          <span className="font-mono text-xs text-fg">{i.key}</span>
+        </nav>
+        <div className="flex flex-wrap items-end justify-between gap-x-12 gap-y-6">
+          <div className="flex min-w-0 flex-[1_1_560px] flex-col gap-4">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-muted">
+              <SeverityBadge severity={i.severity} />
+              <IncidentStatusBadge status={i.status} />
+              <span className="font-mono text-xs">{i.affected_services.join(", ") || "–"}</span>
+              <span title={formatDateTime(i.created_at)}>{t("incident.detected", { when: timeAgo(i.created_at) })}</span>
+            </div>
+            <h1 className="font-display text-[clamp(2rem,4vw,3.5rem)] font-semibold leading-[1.04] tracking-[-0.035em] text-balance">{incidentTitle(i.title, t)}</h1>
+          </div>
+          <div className="flex flex-col items-start gap-4 sm:items-end">
+            {resolvedIn !== null && (
+              <div className="flex flex-col items-start gap-1.5 sm:items-end">
+                <BigValue text={formatSpan(resolvedIn)} className="text-[60px] text-ok" />
+                <span className="text-[13px] text-muted">{t("home.story.total")}</span>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {canInvestigate && (
+                <Button icon={<Bot />} loading={investigate.isPending} onClick={() => investigate.mutate(i.id)}>
+                  {t("incident.investigate")}
+                </Button>
+              )}
+              {can(P.incidentsWrite) && transitions.length > 0 && (
+                <Select aria-label={t("incident.status.change")} className="w-auto" value="" onChange={(e) => e.target.value && setTarget(e.target.value as IncidentStatus)}>
+                  <option value="">{t("incident.status.change")}</option>
+                  {transitions.map((st) => <option key={st} value={st}>{t(STATUS_KEYS[st])}</option>)}
+                </Select>
+              )}
+            </div>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {canInvestigate && (
-            <Button icon={<Bot />} loading={investigate.isPending} onClick={() => investigate.mutate(i.id)}>
-              {t("incident.investigate")}
-            </Button>
-          )}
-          {can(P.incidentsWrite) && transitions.length > 0 && (
-            <Select aria-label={t("incident.status.change")} className="w-auto" value="" onChange={(e) => e.target.value && setTarget(e.target.value as IncidentStatus)}>
-              <option value="">{t("incident.status.change")}</option>
-              {transitions.map((st) => <option key={st} value={st}>{t(STATUS_KEYS[st])}</option>)}
-            </Select>
+        <div className="mt-9">
+          {strip ?? (
+            <div className="rounded-2xl border border-border bg-surface-1/80 px-5 py-4">
+              <Stepper steps={incidentSteps(t)} current={stageIndex(i.status)} failed={i.status === "FAILED"} />
+            </div>
           )}
         </div>
-      </div>
-
-      <div className="mb-4 rounded-lg border border-border bg-surface-1 px-4 py-3">
-        <Stepper steps={incidentSteps(t)} current={stageIndex(i.status)} failed={i.status === "FAILED"} />
-      </div>
+      </Band>
 
       {/* A pending approval below already says what is needed, so the status line is shown only without one. */}
       {pendingApprovals.length === 0 && (
         <Callout
-          className="mb-4"
+          className="mb-6"
           tone={step.tone}
           icon={stepIcon}
           title={step.title}
@@ -582,12 +722,12 @@ export default function IncidentDetailPage() {
       <InlineError error={investigate.error} />
 
       {pendingApprovals.length > 0 && (
-        <div id="decision" className="mb-4 scroll-mt-6 space-y-3">
+        <div id="decision" className="mb-6 scroll-mt-6 space-y-3">
           {pendingApprovals.map((a) => <ApprovalCard key={a.id} approval={a} showIncident={false} textLanguage={textLanguage} />)}
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <Analysis
           incident={i}
           language={textLanguage}
@@ -595,14 +735,14 @@ export default function IncidentDetailPage() {
           onInvestigate={canInvestigate ? () => investigate.mutate(i.id) : undefined}
           investigating={investigate.isPending}
         />
-        <div className="space-y-4">
+        <div className="space-y-6">
           {pendingApprovals.length === 0 && <ProposedFix plan={i.suggested_remediation} resolved={i.status === "RESOLVED"} language={textLanguage} />}
           <NextSteps analysis={i.ai_analysis} language={textLanguage} />
           <Details incident={i} />
         </div>
       </div>
 
-      <div id="details" className="mt-6 scroll-mt-6 space-y-3">
+      <div id="details" className="mt-10 scroll-mt-6 space-y-4">
         <Tabs<Tab>
           value={tab}
           onChange={setTab}

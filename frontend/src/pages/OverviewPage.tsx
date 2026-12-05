@@ -1,240 +1,640 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, Hand, type LucideIcon, Loader2, Siren, TriangleAlert } from "lucide-react";
+import { ArrowRight, Check, Clock, FileText, Loader2, ShieldCheck } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { agent, approvals, incidents, keys, logs, notifications as notificationsApi, services } from "@/api/endpoints";
-import type { Incident, Notification, Service } from "@/api/types";
+import type { Approval, Incident, Notification, Service, TimelineEvent } from "@/api/types";
+import { useAuth } from "@/auth/AuthContext";
+import { DecisionDialog } from "@/components/ApprovalCard";
 import { StackedBars, TimeSeriesChart } from "@/components/charts";
 import { DependencyGraph } from "@/components/DependencyGraph";
-import { IncidentStatusBadge, SeverityBadge, serviceTone } from "@/components/badges";
+import { IncidentStatusBadge, SeverityBadge } from "@/components/badges";
+import { ServiceMap } from "@/components/ServiceMap";
 import {
+  Badge,
+  Band,
+  BigValue,
   Button,
   Callout,
   type CalloutTone,
   Card,
   CardHeader,
   Collapsible,
+  ConfidenceRing,
   Dot,
   EmptyState,
   ErrorState,
-  HeaderLink,
+  Eyebrow,
   InfoTip,
+  LiveDot,
   QueryView,
   Skeleton,
-  Table,
-  Td,
-  Th,
+  type Tone,
 } from "@/components/ui";
 import { useChannel, useLiveInvalidate } from "@/hooks/useLive";
-import { type Translate, useT } from "@/i18n";
-import { humanizeActions, incidentTitle } from "@/lib/narrative";
+import { type Translate, useI18n, useT } from "@/i18n";
 import { cn } from "@/lib/cn";
-import { formatCompact, formatDuration, formatNumber, formatPercent, formatTime, timeAgo } from "@/lib/format";
+import {
+  formatClock,
+  formatCompact,
+  formatDayTime,
+  formatDuration,
+  formatNumber,
+  formatPercent,
+  formatPercentWhole,
+  formatSpan,
+  formatTime,
+  timeAgo,
+  timeUntil,
+} from "@/lib/format";
+import { localizeAnalysis, localizeApproval } from "@/lib/localize";
+import {
+  actionSentence,
+  approvalSentence,
+  evidenceKind,
+  humanizeActions,
+  incidentTitle,
+  nextStep,
+  riskWords,
+  ruleName,
+  SERVICE_STATUS_KEYS,
+  SEVERITY_KEYS,
+} from "@/lib/narrative";
+import { P } from "@/lib/permissions";
+import { milestones, secondsBetween, SIGNAL_EVENTS, sortEvents } from "@/lib/story";
 
-const LEVEL_COLORS: Record<string, string> = { INFO: "#a1a1aa", WARNING: "#d97706", ERROR: "#dc2626", CRITICAL: "#9f1239" };
+const LEVEL_COLORS: Record<string, string> = { INFO: "#9198a3", WARNING: "#ffb547", ERROR: "#ff5d5d", CRITICAL: "#ff6b9a" };
 
-// -- what is going on, in one line ----------------------------------------------------------------------
-interface Situation {
-  tone: CalloutTone;
-  icon: LucideIcon;
-  title: string;
-  body: string;
-  action?: { label: string; to: string };
+// -- small pieces ----------------------------------------------------------------------------------------
+/** The current time, refreshed every `ms` milliseconds (clocks, waiting timers). */
+function useNow(ms: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), ms);
+    return () => window.clearInterval(id);
+  }, [ms]);
+  return now;
 }
 
-function situation(active: Incident[], pending: number, list: Service[], t: Translate): Situation {
-  const awaiting = active.find((i) => i.status === "AWAITING_APPROVAL");
-  const failed = active.find((i) => i.status === "FAILED");
-  const working = active.filter((i) => i.status === "INVESTIGATING" || i.status === "RESOLVING");
-  const unhealthy = list.filter((s) => s.status === "down" || s.status === "degraded");
-  const healthy = list.filter((s) => s.status === "healthy").length;
-  if (pending > 0 && awaiting) {
-    return {
-      tone: "warn",
-      icon: Hand,
-      title: t(pending === 1 ? "home.banner.decide.one" : "home.banner.decide.many", { n: pending }),
-      body: t("home.banner.decide.body", { title: incidentTitle(awaiting.title, t) }),
-      action: { label: t("home.banner.decide.action"), to: `/incidents/${awaiting.id}` },
-    };
-  }
-  if (failed) {
-    return {
-      tone: "bad",
-      icon: AlertTriangle,
-      title: t("home.banner.failed"),
-      body: t("home.banner.failed.body", { title: incidentTitle(failed.title, t) }),
-      action: { label: t("home.banner.open"), to: `/incidents/${failed.id}` },
-    };
-  }
-  if (working[0]) {
-    return {
-      tone: "info",
-      icon: Loader2,
-      title: t(working.length === 1 ? "home.banner.working.one" : "home.banner.working.many", { n: working.length }),
-      body: t("home.banner.working.body"),
-      action: { label: t("home.banner.follow"), to: `/incidents/${working[0].id}` },
-    };
-  }
-  if (active[0]) {
-    return {
-      tone: "warn",
-      icon: Siren,
-      title: t(active.length === 1 ? "home.banner.open.one" : "home.banner.open.many", { n: active.length }),
-      body: t("home.banner.open.body"),
-      action: { label: t("home.banner.review"), to: active.length === 1 ? `/incidents/${active[0].id}` : "/incidents" },
-    };
-  }
-  if (unhealthy.length > 0) {
-    return {
-      tone: "warn",
-      icon: TriangleAlert,
-      title: t("home.banner.watching", { n: unhealthy.length }),
-      body: t("home.banner.watching.body", { services: unhealthy.map((s) => s.display_name || s.name).join(", ") }),
-    };
-  }
-  return { tone: "ok", icon: CheckCircle2, title: t("home.banner.ok"), body: t("home.banner.ok.body", { healthy, total: list.length }) };
-}
-
-function StatusBanner({ active, pending, list }: { active: Incident[] | undefined; pending: number; list: Service[] | undefined }) {
-  const t = useT();
-  const navigate = useNavigate();
-  if (!active || !list) return <Skeleton className="h-[58px]" />;
-  const s = situation(active, pending, list, t);
+/** Puts a styled node in place of `{name}` in a translated sentence. */
+function slot(template: string, name: string, node: ReactNode): ReactNode {
+  const [before, after] = template.split(`{${name}}`);
   return (
-    <Callout
-      tone={s.tone}
-      icon={<s.icon className={cn(s.icon === Loader2 && "animate-spin")} />}
-      title={s.title}
-      actions={s.action && <Button variant={s.tone === "warn" || s.tone === "bad" ? "primary" : "secondary"} onClick={() => navigate(s.action!.to)}>{s.action.label}</Button>}
-    >
-      {s.body}
-    </Callout>
+    <>
+      {before}
+      {node}
+      {after}
+    </>
+  );
+}
+
+function withPeriod(text: string): string {
+  return /[.!?…]$/.test(text.trim()) ? text : `${text}.`;
+}
+
+/** The incident the front page talks about: the one waiting for a person first, then failures, then the rest. */
+function primaryIncident(active: Incident[]): Incident | undefined {
+  const order = ["AWAITING_APPROVAL", "FAILED", "INVESTIGATING", "RESOLVING", "OPEN"];
+  return [...active].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status))[0];
+}
+
+const GLOW: Record<"ok" | "warn" | "bad", string> = {
+  ok: "color-mix(in oklab, var(--color-ok) 11%, transparent)",
+  warn: "color-mix(in oklab, var(--color-warn) 11%, transparent)",
+  bad: "color-mix(in oklab, var(--color-bad) 14%, transparent)",
+};
+
+/** The full-width band behind the hero: a dotted grid and a soft glow in the colour of the situation. */
+function HeroBand({ glow, children }: { glow: keyof typeof GLOW; children: ReactNode }) {
+  return (
+    <Band glow={GLOW[glow]} className="pb-12 lg:pb-16 lg:pt-14">
+      <div className="grid items-center gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] xl:gap-16">{children}</div>
+    </Band>
   );
 }
 
 // -- headline numbers ------------------------------------------------------------------------------------
-function Stats({ active, pending }: { active: number | undefined; pending: number | undefined }) {
+function Kpis({ open, pending }: { open: number | undefined; pending: number }) {
   const t = useT();
   const stats = useQuery({ queryKey: keys.incidentStats, queryFn: () => incidents.stats(24), refetchInterval: 60_000 });
-  const st = stats.data;
-  const items = [
-    { label: t("home.stat.open"), value: active === undefined ? "–" : formatNumber(active) },
-    { label: t("home.stat.waiting"), value: pending === undefined ? "–" : formatNumber(pending) },
-    { label: t("kpi.mttd"), tip: t("kpi.mttd.tip"), value: formatDuration(st?.mttd_seconds), hint: t("kpi.last24h") },
-    { label: t("kpi.mttr"), tip: t("kpi.mttr.tip"), value: formatDuration(st?.mttr_seconds), hint: t("kpi.last24h") },
+  const items: { label: string; tip?: string; value: string; hint: string }[] = [
+    { label: t("home.stat.open"), value: open === undefined ? "–" : formatNumber(open), hint: pending > 0 ? t("nav.pendingBadge", { n: pending }) : t("home.kpi.noPending") },
+    { label: t("kpi.mttd"), tip: t("kpi.mttd.tip"), value: formatDuration(stats.data?.mttd_seconds), hint: t("kpi.last24h") },
+    { label: t("kpi.mttr"), tip: t("kpi.mttr.tip"), value: formatDuration(stats.data?.mttr_seconds), hint: t("kpi.last24h") },
   ];
   return (
-    <dl className="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-surface-1 lg:grid-cols-4">
-      {items.map((item, index) => (
-        <div
-          key={item.label}
-          className={cn(
-            "px-4 py-3",
-            index % 2 === 1 && "border-l border-border",
-            index >= 2 && "border-t border-border lg:border-t-0",
-            index === 2 && "lg:border-l",
-          )}
-        >
-          <dt className="flex items-center gap-1 text-xs text-muted">
+    <dl className="grid gap-x-6 gap-y-5 border-t border-border pt-6 sm:grid-cols-3">
+      {items.map((item) => (
+        <div key={item.label} className="flex min-w-0 flex-col gap-2">
+          <dt className="flex items-center gap-1.5 text-[13px] text-muted">
             {item.label}
             {item.tip && <InfoTip text={item.tip} />}
           </dt>
-          <dd className="mt-1 flex items-baseline gap-2">
-            <span className="text-xl font-semibold tabular-nums tracking-tight">{item.value}</span>
-            {item.hint && <span className="text-xs text-muted">{item.hint}</span>}
+          <dd className="m-0">
+            <BigValue text={item.value} className="text-[44px] text-fg" />
           </dd>
+          <dd className={cn("m-0 text-xs", pending > 0 && item.label === t("home.stat.open") ? "text-warn" : "text-muted")}>{item.hint}</dd>
         </div>
       ))}
     </dl>
   );
 }
 
-// -- open incidents --------------------------------------------------------------------------------------
-function OpenIncidents({ query }: { query: { data: { items: Incident[] } | undefined; isPending: boolean; error: unknown; refetch: () => unknown } }) {
+// -- the hero when nothing is burning --------------------------------------------------------------------
+function CalmHero({ list, open, pending, lastResolved }: { list: Service[]; open: number | undefined; pending: number; lastResolved?: Incident }) {
   const t = useT();
-  const navigate = useNavigate();
+  const now = useNow(30_000);
+  const unhealthy = list.filter((s) => s.status === "down" || s.status === "degraded");
+  const healthy = list.filter((s) => s.status === "healthy").length;
+  const watching = unhealthy.length > 0;
   return (
-    <Card className="min-w-0">
-      <CardHeader title={t("home.incidents.title")} actions={<HeaderLink to="/incidents">{t("common.viewAll")}</HeaderLink>} />
-      <QueryView query={query} skeleton={<div className="space-y-2 p-4"><Skeleton className="h-6" /><Skeleton className="h-6" /><Skeleton className="h-6" /></div>}>
-        {(page) =>
-          page.items.length === 0 ? (
-            <EmptyState title={t("home.incidents.empty")} description={t("home.incidents.emptyHint")} />
-          ) : (
-            <Table>
-              <thead>
-                <tr>
-                  <Th>{t("incidents.col.problem")}</Th>
-                  <Th>{t("incidents.severity")}</Th>
-                  <Th>{t("incidents.status")}</Th>
-                  <Th className="text-right">{t("incidents.col.created")}</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {page.items.map((i) => (
-                  <tr key={i.id} className="cursor-pointer hover:bg-surface-0" onClick={() => navigate(`/incidents/${i.id}`)}>
-                    <Td className="max-w-0 w-full">
-                      <Link to={`/incidents/${i.id}`} className="block truncate font-medium text-fg" onClick={(e) => e.stopPropagation()}>
-                        {incidentTitle(i.title, t)}
-                      </Link>
-                      <span className="block truncate text-xs text-muted">
-                        <span className="font-mono">{i.key}</span> · {i.affected_services.join(", ")}
-                      </span>
-                    </Td>
-                    <Td><SeverityBadge severity={i.severity} /></Td>
-                    <Td><IncidentStatusBadge status={i.status} /></Td>
-                    <Td className="whitespace-nowrap text-right text-muted">{timeAgo(i.created_at)}</Td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          )
-        }
-      </QueryView>
+    <HeroBand glow={watching ? "warn" : "ok"}>
+      <div className="flex min-w-0 flex-col gap-7">
+        <Eyebrow>
+          <LiveDot tone={watching ? "warn" : "ok"} />
+          <span>
+            {t("header.live")} · {formatDayTime(new Date(now))}
+          </span>
+        </Eyebrow>
+        {watching ? (
+          <>
+            <h1 className="font-display text-[clamp(2.6rem,5vw,4.5rem)] font-semibold leading-[1] tracking-[-0.035em] text-balance">
+              {t("home.banner.watching", { n: unhealthy.length })}
+              <span className="text-warn">.</span>
+            </h1>
+            <p className="max-w-xl text-lg leading-relaxed text-muted text-pretty">{unhealthy.map((s) => s.display_name || s.name).join(", ")}</p>
+          </>
+        ) : (
+          <>
+            <h1 className="font-display text-[clamp(3rem,6.4vw,5.75rem)] font-semibold leading-[0.95] tracking-[-0.04em] text-balance">
+              {t("home.banner.ok")}
+              <span className="text-ok">.</span>
+            </h1>
+            <p className="max-w-xl text-lg leading-relaxed text-muted text-pretty">
+              {t("home.banner.ok.body", { healthy, total: list.length })}
+              {lastResolved?.resolved_at && <span>. {t("home.hero.lastResolved", { when: timeAgo(lastResolved.resolved_at) })}</span>}
+            </p>
+          </>
+        )}
+        <Kpis open={open} pending={pending} />
+      </div>
+      <ServiceMap services={list} showLegend={watching} />
+    </HeroBand>
+  );
+}
+
+// -- the hero during an incident -------------------------------------------------------------------------
+function AiFinding({ incident, events }: { incident: Incident; events: TimelineEvent[] | undefined }) {
+  const t = useT();
+  if (!incident.ai_analysis) {
+    return (
+      <div className="flex items-center gap-4 rounded-2xl border border-ai/30 bg-ai/[0.06] px-5 py-4">
+        <span className="flex size-[60px] shrink-0 items-center justify-center rounded-full border-[5px] border-ai/20">
+          <Loader2 className="size-5 animate-spin text-ai" aria-hidden />
+        </span>
+        <div className="min-w-0 space-y-1">
+          <p className="text-base font-semibold">{t("next.investigating.title")}</p>
+          <p className="text-[13px] text-muted">{t("next.investigating.body")}</p>
+        </div>
+      </div>
+    );
+  }
+  const analysis = incident.ai_analysis;
+  const percent = Math.round(analysis.confidence * 100);
+  const cause = events?.find((e) => e.type === "analysis_ready");
+  const took = cause ? secondsBetween(incident.created_at, cause.occurred_at) : null;
+  const kinds = new Map<string, number>();
+  for (const e of analysis.evidence) {
+    const kind = evidenceKind(e.evidence_id, t);
+    kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+  }
+  return (
+    <div className="flex items-center gap-5 rounded-2xl border border-ai/30 bg-ai/[0.06] px-5 py-4">
+      <ConfidenceRing value={analysis.confidence} label={formatPercentWhole(percent)} size={60} />
+      <div className="min-w-0 space-y-1">
+        <p className="text-base font-semibold">
+          {took !== null ? slot(t("home.hero.aiFoundIn"), "duration", <span className="text-ai">{formatSpan(took)}</span>) : t("home.hero.aiFound")}
+        </p>
+        <p className="text-[13px] text-muted">
+          {[...kinds.entries()].map(([kind, n], i) => (
+            <span key={kind}>
+              {i > 0 && " · "}
+              {kind} <span className="font-mono text-fg">×{n}</span>
+            </span>
+          ))}
+          {kinds.size === 0 && t("incident.confidence", { n: percent })}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function DecisionPanel({ approval: original }: { approval: Approval }) {
+  const { can } = useAuth();
+  const { t, language } = useI18n();
+  const approval = localizeApproval(original, language).value;
+  const now = useNow(1000);
+  const [decision, setDecision] = useState<"approve" | "reject" | null>(null);
+  const risk = riskWords(approval.risk_level, t);
+  const waited = (now - Date.parse(approval.requested_at)) / 1000;
+  return (
+    <div className="flex flex-col gap-5 rounded-[22px] border border-warn/45 bg-surface-1 p-5 shadow-[0_0_0_6px_color-mix(in_oklab,var(--color-warn)_6%,transparent),0_30px_80px_rgba(0,0,0,0.45)] sm:p-7">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Eyebrow className="text-warn">
+          <LiveDot tone="warn" />
+          {t("next.decide.title")}
+        </Eyebrow>
+        <span className="flex items-center gap-1.5 font-mono text-[13px] text-fg" title={t("decision.expires", { when: timeUntil(approval.expires_at) })}>
+          <Clock className="size-3.5 text-muted" aria-hidden />
+          {formatClock(waited)}
+        </span>
+      </div>
+      <div className="space-y-2">
+        <h2 className="font-display text-2xl font-semibold leading-tight tracking-tight">{approvalSentence(approval, t)}</h2>
+        <p className="text-[15px] leading-relaxed text-muted text-pretty">{approval.reasoning}</p>
+        <p className="text-[13px] leading-relaxed text-muted">
+          <span className="text-fg">{t("incident.fix.impact")}</span> {approval.expected_impact}
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Badge tone={risk.tone} title={risk.explanation}>{risk.label}</Badge>
+        <Badge>
+          <ShieldCheck className="size-3" aria-hidden />
+          {t("home.decision.once")}
+        </Badge>
+      </div>
+      {can(P.approvalsDecide) ? (
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button variant="success" size="lg" icon={<Check />} onClick={() => setDecision("approve")}>
+            {t("home.decision.approve")}
+          </Button>
+          <Button size="lg" onClick={() => setDecision("reject")}>
+            {t("decision.reject")}
+          </Button>
+          <Link to={`/incidents/${approval.incident_id}`} className="ml-auto inline-flex min-h-11 items-center gap-2 text-sm text-muted hover:text-fg">
+            {t("home.decision.review")}
+            <ArrowRight className="size-4" aria-hidden />
+          </Link>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[13px] text-muted">{t("decision.notAllowed")}</p>
+          <Link to={`/incidents/${approval.incident_id}`} className="inline-flex items-center gap-2 text-sm text-muted hover:text-fg">
+            {t("home.decision.review")}
+            <ArrowRight className="size-4" aria-hidden />
+          </Link>
+        </div>
+      )}
+      {decision && <DecisionDialog approval={approval} decision={decision} onClose={() => setDecision(null)} />}
+    </div>
+  );
+}
+
+function IncidentHero({ incident, approval, list, events }: { incident: Incident; approval?: Approval; list: Service[]; events: TimelineEvent[] | undefined }) {
+  const { t, language } = useI18n();
+  const { can } = useAuth();
+  const navigate = useNavigate();
+  const analysis = incident.ai_analysis ? localizeAnalysis(incident.ai_analysis, language).value : null;
+  const headline = withPeriod(analysis?.primary_hypothesis.title || incidentTitle(incident.title, t));
+  const others = list.filter((s) => !incident.affected_services.includes(s.name) && s.status === "healthy").length;
+  const step = nextStep(incident, t, { canDecide: can(P.approvalsDecide), hasPendingApproval: !!approval });
+  const stepTone: CalloutTone = step.tone === "ok" || step.tone === "warn" || step.tone === "bad" || step.tone === "info" ? step.tone : "neutral";
+  return (
+    <HeroBand glow="bad">
+      <div className="flex min-w-0 flex-col gap-6">
+        <Eyebrow className="text-bad">
+          <LiveDot tone="bad" />
+          <span>
+            {t("home.hero.incident")} · {incident.key} · {t(SEVERITY_KEYS[incident.severity])}
+          </span>
+          <span className="tracking-[0.06em] text-muted">{t("incident.detected", { when: timeAgo(incident.created_at) })}</span>
+        </Eyebrow>
+        <h1 className="font-display text-[clamp(2.4rem,4.6vw,4.1rem)] font-semibold leading-[1.02] tracking-[-0.035em] text-balance">{headline}</h1>
+        <p className="max-w-xl text-lg leading-relaxed text-muted text-pretty">
+          {analysis?.summary || incident.description}
+          {others > 0 && <span> {t("home.hero.othersHealthy", { n: others })}</span>}
+        </p>
+        <AiFinding incident={incident} events={events} />
+        {approval ? (
+          <DecisionPanel approval={approval} />
+        ) : (
+          <Callout
+            tone={stepTone}
+            icon={incident.status === "INVESTIGATING" || incident.status === "RESOLVING" ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
+            title={step.title}
+            actions={<Button onClick={() => navigate(`/incidents/${incident.id}`)}>{t("home.banner.open")}</Button>}
+          >
+            {step.body}
+          </Callout>
+        )}
+      </div>
+      <ServiceMap services={list} affected={incident.affected_services} showLegend />
+    </HeroBand>
+  );
+}
+
+// -- below the hero during an incident -------------------------------------------------------------------
+const EVENT_DOT: Record<string, string> = {
+  created: "bg-bad",
+  analysis_ready: "bg-ai",
+  approval_requested: "bg-ai",
+  approval_approved: "bg-warn",
+  approval_rejected: "bg-warn",
+  remediation_executed: "bg-ok",
+  remediation_failed: "bg-bad",
+  report_generated: "bg-ok",
+};
+
+function eventDot(e: TimelineEvent): string {
+  if (e.type === "status_changed") return e.data?.to === "INVESTIGATING" ? "bg-ai" : e.data?.to === "RESOLVED" ? "bg-ok" : "bg-muted/60";
+  return EVENT_DOT[e.type] ?? "";
+}
+
+function IncidentTrace({ incident, events, waiting }: { incident: Incident; events: TimelineEvent[] | undefined; waiting: boolean }) {
+  const t = useT();
+  // The detection itself, then the latest steps.
+  const sorted = events ? sortEvents(events) : [];
+  const shown = sorted.length > 9 ? [sorted[0]!, ...sorted.slice(-8)] : sorted;
+  const working = incident.status === "INVESTIGATING" || incident.status === "RESOLVING";
+  return (
+    <Card className="min-w-0 flex-[2_1_560px] p-5 sm:p-7">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-display text-[22px] font-semibold tracking-tight">{t("home.trace.title")}</h2>
+        <span className="flex items-center gap-2 font-mono text-xs text-muted">
+          <Dot tone="bad" />
+          {t("home.trace.live")}
+        </span>
+      </div>
+      {!events ? (
+        <div className="space-y-3"><Skeleton className="h-5" /><Skeleton className="h-5" /><Skeleton className="h-5" /></div>
+      ) : (
+        <ol className="flex flex-col">
+          {shown.map((e) => {
+            const signal = SIGNAL_EVENTS.has(e.type);
+            const dot = eventDot(e);
+            return (
+              <li key={e.id} className="grid grid-cols-[72px_16px_minmax(0,1fr)] items-start gap-x-3 pb-4">
+                <span className="pt-0.5 font-mono text-xs text-muted" title={timeAgo(e.occurred_at)}>{formatTime(e.occurred_at)}</span>
+                <span className="flex justify-center pt-1.5">
+                  {dot ? <span className={cn("size-2.5 rounded-full", dot)} /> : <span className="size-2.5 rounded-full border-2 border-border-strong" />}
+                </span>
+                <span className={cn("text-[15px] leading-snug", signal ? "text-muted" : "text-fg")}>
+                  {humanizeActions(e.message, t)}
+                  <span className="text-muted"> · {e.actor}</span>
+                </span>
+              </li>
+            );
+          })}
+          {(waiting || working) && (
+            <li className="grid grid-cols-[72px_16px_minmax(0,1fr)] items-center gap-x-3 border-t border-dashed border-border-strong pt-4">
+              <span className={cn("font-mono text-xs", waiting ? "text-warn" : "text-ai")}>{t("home.trace.now")}</span>
+              <span className="flex justify-center">
+                <LiveDot tone={waiting ? "warn" : "info"} className={cn(!waiting && "bg-ai text-ai")} />
+              </span>
+              <span className={cn("text-[15px] font-semibold", waiting ? "text-warn" : "text-ai")}>
+                {waiting ? t("home.trace.waiting") : incident.status === "RESOLVING" ? t("next.fixing.title") : t("next.investigating.title")}
+              </span>
+            </li>
+          )}
+        </ol>
+      )}
     </Card>
   );
 }
 
-// -- services ---------------------------------------------------------------------------------------------
-function ServicesPanel({ list }: { list: Service[] }) {
+function Impact({ incident, list }: { incident: Incident; list: Service[] }) {
   const t = useT();
-  const customer = list.filter((s) => s.kind === "demo");
-  const platform = list.filter((s) => s.kind !== "demo");
-  const platformDown = platform.filter((s) => s.status !== "healthy");
+  const affected = incident.affected_services;
+  const others = list.filter((s) => !affected.includes(s.name));
+  const othersHealthy = others.every((s) => s.status === "healthy");
   return (
-    <Card className="min-w-0">
-      <CardHeader title={t("home.services.title")} actions={<HeaderLink to="/services">{t("common.viewAll")}</HeaderLink>} />
-      <ul>
-        {customer.map((s) => {
-          const rate = s.latest_metrics.request_rate;
-          const p95 = s.latest_metrics.latency_p95_ms;
+    <Card className="min-w-0 flex-[1_1_320px] p-5 sm:p-7">
+      <h2 className="font-display text-[22px] font-semibold tracking-tight">{t("home.impact.title")}</h2>
+      <div className="mt-4 flex items-baseline gap-3">
+        <span className="font-display text-[64px] font-medium leading-none tracking-[-0.04em]">
+          {affected.length}
+          <span className="text-muted/60">/{list.length}</span>
+        </span>
+        <span className="text-sm text-muted">{t("home.impact.services")}</span>
+      </div>
+      <ul className="mt-5">
+        {affected.map((name) => {
+          const s = list.find((x) => x.name === name);
+          const tone: Tone = s?.status === "down" ? "bad" : "warn";
           return (
-            <li key={s.name} className="border-b border-border last:border-b-0">
-              <Link to={`/services?service=${s.name}`} className="flex items-center gap-2.5 px-4 py-2.5 text-[13px] hover:bg-surface-0">
-                <Dot tone={serviceTone[s.status] ?? "neutral"} />
-                <span className="min-w-0 flex-1 truncate font-medium">{s.name}</span>
-                <span className="tabular-nums text-muted" title={t("kpi.requests")}>
-                  {typeof rate === "number" ? `${formatNumber(rate, 1)}/s` : "–"}
-                </span>
-                <span className="w-16 text-right tabular-nums text-muted" title={t("kpi.latency")}>
-                  {typeof p95 === "number" ? `${formatNumber(p95)} ms` : "–"}
-                </span>
-              </Link>
+            <li key={name} className="flex items-center justify-between gap-3 border-t border-border py-3">
+              <span className="flex min-w-0 items-center gap-2.5 font-mono text-[13px]">
+                <Dot tone={tone} />
+                <span className="truncate">{name}</span>
+              </span>
+              <span className={cn("text-[13px]", tone === "bad" ? "text-bad" : "text-warn")}>
+                {s ? t(SERVICE_STATUS_KEYS[s.status === "healthy" ? "degraded" : s.status]) : t(SERVICE_STATUS_KEYS.unknown)}
+              </span>
             </li>
           );
         })}
-        <li>
-          <Link to="/services" className="flex items-center gap-2.5 px-4 py-2.5 text-[13px] text-muted hover:bg-surface-0">
-            <Dot tone={platformDown.length === 0 ? "ok" : "warn"} />
-            <span className="flex-1">{t("home.services.platform", { ok: platform.length - platformDown.length, total: platform.length })}</span>
-          </Link>
-        </li>
+        {others.length > 0 && (
+          <li className="flex items-center justify-between gap-3 border-t border-border py-3">
+            <span className="flex items-center gap-2.5 text-[13px] text-muted">
+              <Dot tone={othersHealthy ? "ok" : "warn"} />
+              {t("home.impact.others", { n: others.length })}
+            </span>
+            <span className={cn("text-[13px]", othersHealthy ? "text-ok" : "text-warn")}>{t(SERVICE_STATUS_KEYS[othersHealthy ? "healthy" : "degraded"])}</span>
+          </li>
+        )}
+      </ul>
+      <p className="mt-3 text-[13px] leading-relaxed text-muted">{t("incident.fix.safety")}</p>
+    </Card>
+  );
+}
+
+function OtherIncidents({ items }: { items: Incident[] }) {
+  const t = useT();
+  if (items.length === 0) return null;
+  return (
+    <Card className="min-w-0 basis-full overflow-hidden">
+      <CardHeader title={t("home.incidents.title")} />
+      <ul>
+        {items.map((i) => (
+          <li key={i.id} className="border-b border-border last:border-b-0">
+            <Link to={`/incidents/${i.id}`} className="flex flex-wrap items-center gap-x-5 gap-y-1 px-5 py-3.5 hover:bg-surface-2/60">
+              <span className="font-mono text-xs text-muted">{i.key}</span>
+              <span className="min-w-0 flex-[1_1_260px] truncate font-medium">{incidentTitle(i.title, t)}</span>
+              <SeverityBadge severity={i.severity} />
+              <IncidentStatusBadge status={i.status} />
+              <span className="font-mono text-xs text-muted">{timeAgo(i.created_at)}</span>
+            </Link>
+          </li>
+        ))}
       </ul>
     </Card>
   );
 }
 
-// -- recent activity ---------------------------------------------------------------------------------------
+// -- the last resolved incident, told start to finish ----------------------------------------------------
+interface StoryStep {
+  key: string;
+  at: string;
+  label: string;
+  detail: string;
+  dot: string;
+  /** Colour of the line towards the next step: who was working in between. */
+  rail?: string;
+}
+
+function storySteps(incident: Incident, events: TimelineEvent[], t: Translate): StoryStep[] {
+  const m = milestones(incident, events);
+  const steps: StoryStep[] = [
+    { key: "detected", at: m.detected, label: t("stage.detected"), detail: incident.rule_id ? ruleName(incident.rule_id, t) : "", dot: "bg-bad" },
+  ];
+  if (m.cause) {
+    const n = incident.ai_analysis ? Math.round(incident.ai_analysis.confidence * 100) : null;
+    steps.push({ key: "cause", at: m.cause.occurred_at, label: t("story.cause"), detail: n !== null ? t("incident.confidence", { n }) : m.cause.actor, dot: "bg-ai" });
+  }
+  if (m.decided) {
+    const approved = m.decided.type === "approval_approved";
+    steps.push({ key: "decided", at: m.decided.occurred_at, label: approved ? t("story.approved") : t("story.rejected"), detail: m.decided.actor, dot: "bg-warn" });
+  }
+  if (m.executed) {
+    const ok = m.executed.type === "remediation_executed";
+    steps.push({ key: "executed", at: m.executed.occurred_at, label: ok ? t("story.fixed") : t("story.fixFailed"), detail: m.executed.actor, dot: ok ? "bg-ok" : "bg-bad" });
+  }
+  if (m.resolved) {
+    steps.push({ key: "resolved", at: m.resolved, label: t("story.verified"), detail: incident.affected_services[0] ? t("story.verifiedBody", { service: incident.affected_services[0] }) : "", dot: "bg-ok" });
+  }
+  const railFor: Record<string, string> = { cause: "bg-ai/50", decided: "bg-warn/45", executed: "bg-ok/40", resolved: "bg-ok/40" };
+  return steps.map((step, i) => ({ ...step, rail: steps[i + 1] ? railFor[steps[i + 1]!.key] ?? "bg-border-strong" : undefined }));
+}
+
+function LastIncidentStory() {
+  const t = useT();
+  const resolved = useQuery({
+    queryKey: keys.incidents({ status: ["RESOLVED"], limit: 3 }),
+    queryFn: () => incidents.search({ status: ["RESOLVED"], limit: 3 }),
+  });
+  const items = Array.isArray(resolved.data?.items) ? resolved.data.items : [];
+  const last = items[0];
+  const timeline = useQuery({
+    queryKey: keys.timeline(last?.id ?? "none"),
+    queryFn: () => incidents.timeline(last!.id),
+    enabled: !!last,
+  });
+  if (!last) return null;
+  const events = Array.isArray(timeline.data) ? timeline.data : [];
+  const steps = storySteps(last, events, t);
+  const total = secondsBetween(last.created_at, last.resolved_at);
+  const fix = last.suggested_remediation?.actions[0];
+  return (
+    <section className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+        <div className="space-y-1.5">
+          <h2 className="font-display text-[30px] font-semibold leading-tight tracking-[-0.025em]">{t("home.story.title")}</h2>
+          <p className="text-[15px] text-muted">{t("home.story.subtitle")}</p>
+        </div>
+        <Link to="/incidents" className="inline-flex min-h-11 items-center gap-2 text-sm text-muted hover:text-fg">
+          {t("home.story.all")}
+          <ArrowRight className="size-4" aria-hidden />
+        </Link>
+      </div>
+
+      <article className="flex flex-col gap-10 rounded-[22px] border border-border bg-surface-1 p-6 sm:p-10">
+        <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-5">
+          <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="mr-1 font-mono text-[13px] text-muted">{last.key}</span>
+              <SeverityBadge severity={last.severity} />
+              <Badge tone="ok">
+                <Check className="size-3" aria-hidden />
+                {t("status.resolved")}
+              </Badge>
+            </div>
+            <h3 className="font-display text-[clamp(1.5rem,2.4vw,2rem)] font-semibold leading-tight tracking-[-0.02em] text-balance">{incidentTitle(last.title, t)}</h3>
+            <p className="text-[15px] text-muted">{last.affected_services.join(", ")}</p>
+          </div>
+          {total !== null && (
+            <div className="flex flex-col items-start gap-1.5 sm:items-end">
+              <BigValue text={formatSpan(total)} className="text-[56px] text-ok" />
+              <span className="text-[13px] text-muted">{t("home.story.total")}</span>
+            </div>
+          )}
+        </div>
+
+        {timeline.isPending ? (
+          <Skeleton className="h-20" />
+        ) : (
+          <ol className="flex flex-col gap-7 lg:flex-row lg:gap-0">
+            {steps.map((step, i) => {
+              const next = steps[i + 1];
+              const final = step.key === "resolved";
+              return (
+                <li key={step.key} className="flex min-w-0 flex-col gap-3.5 lg:flex-1">
+                  <div className="flex h-7 items-center">
+                    {final ? (
+                      <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-ok text-primary-fg">
+                        <Check className="size-4" strokeWidth={3} aria-hidden />
+                      </span>
+                    ) : (
+                      <span className={cn("size-3.5 shrink-0 rounded-full ring-[5px] ring-current/15", step.dot, step.dot.replace("bg-", "text-"))} />
+                    )}
+                    {next && (
+                      <>
+                        <span className={cn("ml-2.5 h-0.5 flex-1", step.rail)} />
+                        <span className="px-2.5 font-mono text-xs text-fg">{formatSpan(secondsBetween(step.at, next.at))}</span>
+                      </>
+                    )}
+                  </div>
+                  <div className="flex flex-col gap-1 pr-5">
+                    <span className="font-mono text-xs text-muted">{formatTime(step.at)}</span>
+                    <span className="text-base font-semibold">{step.label}</span>
+                    {step.detail && <span className="truncate text-[13px] text-muted">{step.detail}</span>}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-6">
+          <p className="max-w-2xl text-sm text-muted">
+            {fix ? (
+              <>
+                {t("home.story.fix")} <span className="text-fg">{actionSentence(fix.action, fix.parameters, t)}</span>
+              </>
+            ) : (
+              last.resolution_summary && humanizeActions(last.resolution_summary, t)
+            )}
+          </p>
+          <div className="flex flex-wrap gap-2.5">
+            <Link to={`/incidents/${last.id}`} className="inline-flex h-11 items-center gap-2 rounded-xl border border-border-strong px-4 text-sm font-medium text-fg hover:bg-surface-2">
+              <FileText className="size-4" aria-hidden />
+              {t("next.resolved.action")}
+            </Link>
+            <Link to={`/incidents/${last.id}`} className="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-fg hover:opacity-90">
+              {t("home.story.open")}
+              <ArrowRight className="size-4" aria-hidden />
+            </Link>
+          </div>
+        </div>
+      </article>
+
+      {items.slice(1).map((i) => (
+        <Link
+          key={i.id}
+          to={`/incidents/${i.id}`}
+          className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-border bg-surface-1/60 px-6 py-4 hover:border-border-strong"
+        >
+          <span className="font-mono text-[13px] text-muted">{i.key}</span>
+          <span className="min-w-0 flex-[1_1_280px] font-medium">{incidentTitle(i.title, t)}</span>
+          <Badge tone="ok">{t("status.resolved")}</Badge>
+          <span className="font-mono text-[13px] text-muted">{i.resolved_at ? timeAgo(i.resolved_at) : "–"}</span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+// -- recent activity, for whoever wants every line --------------------------------------------------------
 const ACTIVITY_TONE: Record<string, "bad" | "ok" | "warn" | "info" | "neutral"> = {
   "incident.created": "bad",
   "incident.escalated": "bad",
@@ -253,7 +653,7 @@ function RecentActivity() {
   const feed = useQuery({ queryKey: ["notifications", "feed"], queryFn: () => notificationsApi.inbox({ limit: 8 }) });
   useChannel("notifications", () => void queryClient.invalidateQueries({ queryKey: ["notifications", "feed"] }));
   return (
-    <Card>
+    <Card className="overflow-hidden">
       <CardHeader title={t("home.activity.title")} />
       <QueryView query={feed} skeleton={<div className="space-y-2 p-4"><Skeleton className="h-5" /><Skeleton className="h-5" /></div>}>
         {(page) =>
@@ -264,11 +664,11 @@ function RecentActivity() {
               {page.items.map((n: Notification) => (
                 <li key={n.id} className="border-b border-border last:border-b-0">
                   <button
-                    className="flex w-full items-baseline gap-3 px-4 py-2 text-left text-[13px] hover:bg-surface-0 disabled:cursor-default disabled:hover:bg-transparent"
+                    className="flex w-full items-baseline gap-3 px-5 py-2.5 text-left text-[13px] hover:bg-surface-2/60 disabled:cursor-default disabled:hover:bg-transparent"
                     disabled={!n.incident_id}
                     onClick={() => n.incident_id && navigate(`/incidents/${n.incident_id}`)}
                   >
-                    <span className="w-16 shrink-0 font-mono text-xs text-muted" title={timeAgo(n.created_at)}>{formatTime(n.created_at).slice(0, 5)}</span>
+                    <span className="w-14 shrink-0 font-mono text-xs text-muted" title={timeAgo(n.created_at)}>{formatTime(n.created_at).slice(0, 5)}</span>
                     <Dot tone={ACTIVITY_TONE[n.type] ?? "neutral"} className="translate-y-[-1px]" />
                     <span className="min-w-0 flex-1 truncate">
                       <span className="text-fg">{humanizeActions(n.title, t)}</span>
@@ -314,7 +714,7 @@ function Metrics({ demoServices }: { demoServices: string[] }) {
         {numbers.map((n) => (
           <div key={n.label} className="flex items-baseline justify-between gap-3 border-b border-border pb-2">
             <dt className="text-muted">{n.label}</dt>
-            <dd className="font-medium tabular-nums">{n.value}</dd>
+            <dd className="font-mono font-medium tabular-nums">{n.value}</dd>
           </div>
         ))}
       </dl>
@@ -376,6 +776,7 @@ export default function OverviewPage() {
   useLiveInvalidate(["incidents", "services", "metrics", "agent", "approvals"], [
     keys.incidentStats,
     ["incidents", "list"],
+    ["incidents", "timeline"],
     keys.services,
     keys.summary,
     ["agent", "usage"],
@@ -386,26 +787,63 @@ export default function OverviewPage() {
     queryFn: () => incidents.search({ active: true, limit: 10 }),
   });
   const pending = useQuery({
-    queryKey: keys.approvals({ status: "pending", limit: 1 }),
-    queryFn: () => approvals.list({ status: "pending", limit: 1 }),
+    queryKey: keys.approvals({ status: "pending", limit: 10 }),
+    queryFn: () => approvals.list({ status: "pending", limit: 10 }),
+  });
+  const lastResolved = useQuery({
+    queryKey: keys.incidents({ status: ["RESOLVED"], limit: 3 }),
+    queryFn: () => incidents.search({ status: ["RESOLVED"], limit: 3 }),
   });
   const serviceList = useQuery({ queryKey: keys.services, queryFn: services.list, refetchInterval: 30_000 });
-  const demoServices = (serviceList.data ?? []).filter((s) => s.kind === "demo").map((s) => s.name);
+  const list = Array.isArray(serviceList.data) ? serviceList.data : undefined;
+  const activeItems = Array.isArray(active.data?.items) ? active.data.items : undefined;
+  const primary = activeItems ? primaryIncident(activeItems) : undefined;
+  const timeline = useQuery({
+    queryKey: keys.timeline(primary?.id ?? "none"),
+    queryFn: () => incidents.timeline(primary!.id),
+    enabled: !!primary,
+  });
+  const pendingItems = Array.isArray(pending.data?.items) ? pending.data.items : [];
+  const pendingCount = pending.data?.total ?? 0;
+  const approval = primary ? pendingItems.find((a) => a.incident_id === primary.id && a.status === "pending") : undefined;
+  const demoServices = (list ?? []).filter((s) => s.kind === "demo").map((s) => s.name);
+  const events = Array.isArray(timeline.data) ? timeline.data : undefined;
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-xl font-semibold tracking-tight">{t("home.title")}</h1>
-      <StatusBanner active={active.data?.items} pending={pending.data?.total ?? 0} list={serviceList.data} />
-      <Stats active={active.data?.total} pending={pending.data?.total} />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <OpenIncidents query={active} />
-        <QueryView query={serviceList} skeleton={<Skeleton className="h-64" />}>
-          {(list) => <ServicesPanel list={list} />}
-        </QueryView>
-      </div>
-      <RecentActivity />
+    <div className="flex flex-col gap-12">
+      {serviceList.error ? (
+        <ErrorState error={serviceList.error} onRetry={() => serviceList.refetch()} />
+      ) : !list || !activeItems ? (
+        <div className="grid gap-12 py-8 lg:grid-cols-2">
+          <div className="space-y-6">
+            <Skeleton className="h-4 w-48" />
+            <Skeleton className="h-28 w-4/5" />
+            <Skeleton className="h-6 w-3/5" />
+            <Skeleton className="h-24" />
+          </div>
+          <Skeleton className="h-[420px]" />
+        </div>
+      ) : primary ? (
+        <IncidentHero incident={primary} approval={approval} list={list} events={events} />
+      ) : (
+        <CalmHero list={list} open={active.data?.total} pending={pendingCount} lastResolved={lastResolved.data?.items?.[0]} />
+      )}
+
+      {primary && list ? (
+        <div className="flex flex-wrap items-start gap-6">
+          <IncidentTrace incident={primary} events={events} waiting={!!approval} />
+          <Impact incident={primary} list={list} />
+          <OtherIncidents items={(activeItems ?? []).filter((i) => i.id !== primary.id)} />
+        </div>
+      ) : (
+        <LastIncidentStory />
+      )}
+
       <Collapsible title={t("home.technical.title")} hint={t("home.technical.hint")} lazy>
-        <Metrics demoServices={demoServices} />
+        <div className="space-y-4">
+          <RecentActivity />
+          <Metrics demoServices={demoServices} />
+        </div>
       </Collapsible>
     </div>
   );

@@ -3,7 +3,8 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 export type Theme = "light" | "dark";
-const STORAGE_KEY = "agentops.theme";
+// v2: the mission-control redesign is dark-first, so earlier light/dark choices start over once.
+const STORAGE_KEY = "agentops.theme.v2";
 
 interface ThemeValue {
   theme: Theme;
@@ -14,7 +15,7 @@ const ThemeContext = createContext<ThemeValue | null>(null);
 
 function initialTheme(): Theme {
   const stored = localStorage.getItem(STORAGE_KEY);
-  return stored === "dark" || stored === "light" ? stored : "light";
+  return stored === "dark" || stored === "light" ? stored : "dark";
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

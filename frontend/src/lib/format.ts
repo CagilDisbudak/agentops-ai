@@ -29,6 +29,31 @@ export function formatDuration(seconds: number | null | undefined): string {
   return `${Math.floor(hours / 24)}${w.d} ${hours % 24}${w.h}`;
 }
 
+/** A short span of time in whole seconds: "1 sn", "20 sn", "2 dk 20 sn" (for timelines of a single incident). */
+export function formatSpan(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || Number.isNaN(seconds)) return DASH;
+  const rounded = Math.max(0, Math.round(seconds));
+  if (rounded < 60) return `${rounded}${words().s}`;
+  return formatDuration(rounded);
+}
+
+/** Elapsed time as a ticking clock: "2:03". */
+export function formatClock(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const minutes = Math.floor(total / 60);
+  return `${minutes}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/** Weekday, date and time: "Sat 5 Dec, 21:26" / "Cmt 5 Ara 21:26". */
+export function formatDayTime(date: Date): string {
+  return new Intl.DateTimeFormat(LOCALES[language], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(date);
+}
+
+/** A percentage written the way the language writes it: "95%" / "%95". */
+export function formatPercentWhole(value: number): string {
+  return language === "tr" ? `%${value}` : `${value}%`;
+}
+
 export function formatNumber(value: number | null | undefined, digits = 0): string {
   if (value === null || value === undefined || Number.isNaN(value)) return DASH;
   return value.toLocaleString(LOCALES[language], { maximumFractionDigits: digits, minimumFractionDigits: 0 });

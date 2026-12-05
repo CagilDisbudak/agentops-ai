@@ -25,10 +25,10 @@ import { cn } from "@/lib/cn";
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "success";
 const variants: Record<Variant, string> = {
   primary: "bg-primary text-primary-fg hover:opacity-90",
-  secondary: "border border-border bg-surface-1 text-fg hover:bg-surface-2",
+  secondary: "border border-border-strong bg-surface-1 text-fg hover:bg-surface-2",
   ghost: "text-muted hover:bg-surface-2 hover:text-fg",
-  danger: "border border-border bg-surface-1 text-bad hover:border-bad/40 hover:bg-bad/5",
-  success: "bg-ok text-white hover:opacity-90 dark:text-black",
+  danger: "border border-border-strong bg-transparent text-bad hover:border-bad/50 hover:bg-bad/10",
+  success: "bg-ok text-primary-fg hover:opacity-90",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -48,9 +48,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || loading}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium transition-colors",
+        "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-colors",
         "disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-4",
-        size === "sm" ? "h-7 px-2.5 text-xs [&_svg]:size-3.5" : size === "lg" ? "h-9 px-4 text-sm" : "h-8 px-3 text-[13px]",
+        size === "sm" ? "h-8 px-3 text-xs [&_svg]:size-3.5" : size === "lg" ? "h-11 gap-2 rounded-xl px-5 text-sm font-semibold" : "h-9 px-3.5 text-[13px]",
         variants[variant],
         className,
       )}
@@ -64,7 +64,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 
 // -- layout -----------------------------------------------------------------------------------------
 export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("rounded-lg border border-border bg-surface-1", className)} {...props} />;
+  return <div className={cn("rounded-2xl border border-border bg-surface-1", className)} {...props} />;
 }
 
 export function CardHeader({
@@ -79,9 +79,9 @@ export function CardHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border px-4 py-2.5", className)}>
+    <div className={cn("flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border px-5 py-3", className)}>
       <div className="min-w-0">
-        <h2 className="text-sm font-semibold text-fg">{title}</h2>
+        <h2 className="font-display text-[15px] font-semibold tracking-tight text-fg">{title}</h2>
         {description && <p className="text-[13px] text-muted">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -91,10 +91,10 @@ export function CardHeader({
 
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
   return (
-    <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div className="max-w-3xl">
-        <h1 className="text-xl font-semibold tracking-tight text-fg">{title}</h1>
-        {description && <p className="mt-0.5 text-[13px] text-muted">{description}</p>}
+        <h1 className="font-display text-[28px] font-semibold leading-tight tracking-[-0.02em] text-fg sm:text-[32px]">{title}</h1>
+        {description && <p className="mt-1 text-sm text-muted">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -166,7 +166,7 @@ export function Badge({ tone = "neutral", className, children, title }: {
     <span
       title={title}
       className={cn(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-px text-xs font-medium",
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium",
         tone === "neutral" ? "bg-surface-2 text-muted" : cn("bg-current/10", textColor[tone]),
         className,
       )}
@@ -178,14 +178,14 @@ export function Badge({ tone = "neutral", className, children, title }: {
 
 // -- forms ------------------------------------------------------------------------------------------
 const fieldBase =
-  "w-full rounded-md border border-border bg-surface-1 px-2.5 text-[13px] text-fg placeholder:text-muted/70 " +
+  "w-full rounded-lg border border-border-strong bg-surface-1 px-3 text-[13px] text-fg placeholder:text-muted/70 " +
   "focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input(
   { className, ...props },
   ref,
 ) {
-  return <input ref={ref} className={cn(fieldBase, "h-8", className)} {...props} />;
+  return <input ref={ref} className={cn(fieldBase, "h-9", className)} {...props} />;
 });
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(
@@ -196,7 +196,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
 
 export function Select({ className, children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select className={cn(fieldBase, "h-8 pr-7", className)} {...props}>
+    <select className={cn(fieldBase, "h-9 pr-7", className)} {...props}>
       {children}
     </select>
   );
@@ -335,13 +335,13 @@ export function Dialog({ open, onClose, title, children, footer, wide }: {
       }}
       aria-label={title}
       className={cn(
-        "fixed inset-0 z-50 m-auto max-h-[85vh] w-[calc(100%-2rem)] overflow-hidden rounded-lg border border-border bg-surface-1 p-0 text-fg shadow-xl backdrop:bg-black/40",
+        "fixed inset-0 z-50 m-auto max-h-[85vh] w-[calc(100%-2rem)] overflow-hidden rounded-2xl border border-border-strong bg-surface-1 p-0 text-fg shadow-2xl backdrop:bg-black/60",
         wide ? "max-w-3xl" : "max-w-md",
       )}
     >
       <div className="flex items-center justify-between border-b border-border px-5 py-3">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        <button onClick={onClose} className="rounded p-1 text-muted hover:bg-surface-2 hover:text-fg" aria-label={t("common.close")}>
+        <h2 className="font-display text-base font-semibold tracking-tight">{title}</h2>
+        <button onClick={onClose} className="rounded-md p-1 text-muted hover:bg-surface-2 hover:text-fg" aria-label={t("common.close")}>
           <X className="size-4" />
         </button>
       </div>
@@ -459,15 +459,22 @@ export function InfoTip({ text, className }: { text: string; className?: string 
 }
 
 export type CalloutTone = "ok" | "warn" | "bad" | "info" | "neutral";
-const calloutBar: Record<CalloutTone, string> = {
-  ok: "border-l-ok",
-  warn: "border-l-warn",
-  bad: "border-l-bad",
-  info: "border-l-info",
-  neutral: "border-l-border",
+const calloutTint: Record<CalloutTone, string> = {
+  ok: "border-ok/30 bg-ok/[0.06]",
+  warn: "border-warn/40 bg-warn/[0.07]",
+  bad: "border-bad/40 bg-bad/[0.07]",
+  info: "border-info/30 bg-info/[0.06]",
+  neutral: "border-border bg-surface-1",
+};
+const calloutIcon: Record<CalloutTone, string> = {
+  ok: "bg-ok/15 text-ok",
+  warn: "bg-warn/15 text-warn",
+  bad: "bg-bad/15 text-bad",
+  info: "bg-info/15 text-info",
+  neutral: "bg-surface-2 text-muted",
 };
 
-/** A one-line message with a coloured edge: what is going on and what to do about it. */
+/** A one-line message on a tinted panel: what is going on and what to do about it. */
 export function Callout({ tone, icon, title, children, actions, className }: {
   tone: CalloutTone;
   icon?: ReactNode;
@@ -477,10 +484,10 @@ export function Callout({ tone, icon, title, children, actions, className }: {
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-l-[3px] border-border bg-surface-1 px-4 py-3", calloutBar[tone], className)}>
-      {icon && <span className={cn("shrink-0 [&_svg]:size-4", tone === "neutral" ? "text-muted" : textColor[tone])}>{icon}</span>}
+    <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border px-4 py-3.5", calloutTint[tone], className)}>
+      {icon && <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg [&_svg]:size-4", calloutIcon[tone])}>{icon}</span>}
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-fg">{title}</p>
+        <p className="text-sm font-semibold text-fg">{title}</p>
         {children && <div className="text-[13px] text-muted">{children}</div>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -503,14 +510,14 @@ export function Collapsible({ title, hint, children, defaultOpen = false, lazy =
     <details
       open={defaultOpen}
       onToggle={(e) => e.currentTarget.open && setOpened(true)}
-      className={cn("group rounded-lg border border-border bg-surface-1", className)}
+      className={cn("group rounded-2xl border border-border bg-surface-1", className)}
     >
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2.5 [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-0.5 px-5 py-3.5 [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-4 text-muted transition-transform group-open:rotate-90" aria-hidden />
-        <span className="text-sm font-semibold text-fg">{title}</span>
+        <span className="font-display text-[15px] font-semibold tracking-tight text-fg">{title}</span>
         {hint && <span className="text-[13px] text-muted">{hint}</span>}
       </summary>
-      <div className="border-t border-border p-4">{!lazy || opened ? children : null}</div>
+      <div className="border-t border-border p-5">{!lazy || opened ? children : null}</div>
     </details>
   );
 }
@@ -552,11 +559,11 @@ export function Stepper({ steps, current, failed }: { steps: Step[]; current: nu
 export function Section({ title, tip, children, className }: { title: string; tip?: string; children: ReactNode; className?: string }) {
   return (
     <section className={className}>
-      <h3 className="flex items-center gap-1 text-xs font-medium text-muted">
+      <h3 className="flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
         {title}
         {tip && <InfoTip text={tip} />}
       </h3>
-      <div className="mt-1 text-sm leading-relaxed text-fg">{children}</div>
+      <div className="mt-1.5 text-sm leading-relaxed text-fg">{children}</div>
     </section>
   );
 }
@@ -568,5 +575,80 @@ export function Meter({ value, tone = "neutral", className }: { value: number; t
     <span className={cn("block h-1.5 w-full overflow-hidden rounded-full bg-surface-3", className)} aria-hidden>
       <span className={cn("block h-full rounded-full", tone === "neutral" ? "bg-fg/70" : dotColor[tone])} style={{ width: `${ratio * 100}%` }} />
     </span>
+  );
+}
+
+/** How sure the AI is, as a ring around the percentage. */
+export function ConfidenceRing({ value, label, size = 64, className }: { value: number; label: string; size?: number; className?: string }) {
+  const ratio = Math.min(1, Math.max(0, value));
+  const stroke = Math.max(4, Math.round(size / 12));
+  const r = size / 2 - stroke;
+  const circumference = 2 * Math.PI * r;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className={cn("shrink-0 text-ai", className)} role="img" aria-label={label}>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="currentColor" strokeOpacity={0.18} strokeWidth={stroke} />
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={r}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={stroke}
+        strokeLinecap="round"
+        strokeDasharray={`${circumference * ratio} ${circumference}`}
+        transform={`rotate(-90 ${size / 2} ${size / 2})`}
+      />
+      <text x="50%" y="50%" dy="0.35em" textAnchor="middle" className="fill-fg font-display font-semibold" style={{ fontSize: size * 0.24 }}>
+        {label}
+      </text>
+    </svg>
+  );
+}
+
+/** A small uppercase label above a headline or a group ("LIVE · SAT 5 DEC"). */
+export function Eyebrow({ children, className }: { children: ReactNode; className?: string }) {
+  return <p className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs uppercase tracking-[0.14em] text-muted", className)}>{children}</p>;
+}
+
+/** A live dot with a spreading ring; the tone sets its colour. */
+export function LiveDot({ tone = "ok", className }: { tone?: Tone; className?: string }) {
+  return <span className={cn("ao-ping inline-block size-2 shrink-0 rounded-full", dotColor[tone], textColor[tone], className)} aria-hidden />;
+}
+
+/** A number or duration set large, with its units ("dk", "sn", "m") small and quiet. */
+export function BigValue({ text, className }: { text: string; className?: string }) {
+  const parts = text.split(/(\d+(?:[.,]\d+)?)/).filter(Boolean);
+  return (
+    <span className={cn("font-display font-medium tabular-nums leading-none tracking-[-0.035em]", className)}>
+      {/\d/.test(text)
+        ? parts.map((part, i) =>
+            /\d/.test(part) ? (
+              <span key={i}>{part}</span>
+            ) : (
+              <span key={i} className="mx-[0.14em] text-[0.42em] font-normal tracking-normal text-muted">{part.trim()}</span>
+            ),
+          )
+        : text}
+    </span>
+  );
+}
+
+/**
+ * The top band of a page: a dotted grid across the full window width and an optional soft glow in the colour
+ * of the situation. Pulls itself up under the header so the band starts right below it.
+ */
+export function Band({ glow, children, className }: { glow?: string; children: ReactNode; className?: string }) {
+  return (
+    <section className={cn("relative isolate -mt-6 pb-10 pt-8 lg:-mt-8 lg:pt-12", className)}>
+      <div aria-hidden className="ao-dots pointer-events-none absolute inset-y-0 left-1/2 -z-10 w-screen -translate-x-1/2 border-b border-border" />
+      {glow && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -right-[12%] -top-[30%] -z-10 size-[960px] rounded-full"
+          style={{ background: `radial-gradient(closest-side, ${glow}, transparent)` }}
+        />
+      )}
+      {children}
+    </section>
   );
 }

@@ -15,7 +15,7 @@ import { localizeApproval } from "@/lib/localize";
 import { approvalSentence, evidenceKind, incidentTitle, riskWords } from "@/lib/narrative";
 import { P } from "@/lib/permissions";
 
-function DecisionDialog({ approval, decision, onClose }: {
+export function DecisionDialog({ approval, decision, onClose }: {
   approval: Approval;
   decision: "approve" | "reject";
   onClose: () => void;
@@ -94,14 +94,14 @@ export function ApprovalCard({ approval: original, showIncident = true, textLang
   const risk = riskWords(approval.risk_level, t);
   const executionError = typeof approval.execution_result.error === "string" ? approval.execution_result.error : null;
   return (
-    <Card className={cn("p-4", pending && "border-l-[3px] border-l-warn")}>
+    <Card className={cn("p-5", pending && "border-warn/45 shadow-[0_0_0_5px_color-mix(in_oklab,var(--color-warn)_6%,transparent)]")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-xs text-muted">
+          <p className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-ai">
             <Bot className="size-3.5" aria-hidden />
             {t("decision.aiProposes")}
           </p>
-          <h3 className="mt-0.5 text-base font-semibold">{approvalSentence(approval, t)}</h3>
+          <h3 className="mt-1.5 font-display text-xl font-semibold tracking-tight">{approvalSentence(approval, t)}</h3>
           {showIncident && <IncidentLink id={approval.incident_id} />}
         </div>
         <ApprovalStatusBadge status={approval.status} />
@@ -121,7 +121,7 @@ export function ApprovalCard({ approval: original, showIncident = true, textLang
       </div>
 
       {!pending && (
-        <div className="mt-4 space-y-1 rounded-md bg-surface-0 px-3 py-2 text-[13px]">
+        <div className="mt-4 space-y-1 rounded-xl bg-surface-0 px-3.5 py-2.5 text-[13px]">
           {approval.decided_by && (
             <p className="flex items-center gap-2">
               {approval.status === "rejected" || approval.status === "expired" ? (
@@ -145,16 +145,16 @@ export function ApprovalCard({ approval: original, showIncident = true, textLang
       )}
 
       {pending && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
           <span className="flex items-center gap-1.5 text-xs text-muted">
             <Clock className="size-3.5" aria-hidden /> {t("decision.expires", { when: timeUntil(approval.expires_at) })}
           </span>
           {allowed ? (
             <div className="flex gap-2">
-              <Button variant="danger" icon={<X />} onClick={() => setDecision("reject")}>
+              <Button variant="danger" size="lg" icon={<X />} onClick={() => setDecision("reject")}>
                 {t("decision.reject")}
               </Button>
-              <Button variant="success" icon={<Check />} onClick={() => setDecision("approve")}>
+              <Button variant="success" size="lg" icon={<Check />} onClick={() => setDecision("approve")}>
                 {t("decision.approve")}
               </Button>
             </div>
@@ -169,7 +169,7 @@ export function ApprovalCard({ approval: original, showIncident = true, textLang
           <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden />
           {t("decision.technical")}
         </summary>
-        <div className="mt-2 space-y-2 rounded-md bg-surface-0 p-3">
+        <div className="mt-2 space-y-2 rounded-xl bg-surface-0 p-3.5">
           <KeyValue
             items={[
               [t("decision.tech.action"), <span key="a" className="font-mono">{approval.action}</span>],
