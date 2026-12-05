@@ -133,7 +133,7 @@ Below it, the analysis in plain words: what happened, the most likely cause with
 the evidence behind it (detections, log lines, runbooks and past incidents), other possible explanations and the
 recommended next steps. The timeline, evidence IDs and raw data are in the tabs underneath.
 
-![Incident analysis](docs/images/readme/incident-story.png)
+![Incident page: where the time went, the analysis and the timeline](docs/images/readme/tour-incident.gif)
 
 ### Deciding
 Approving explains exactly what the approval allows: this one action, once, followed by a recovery check. A resolved
@@ -146,51 +146,54 @@ decision, fix, verification), with the report one click away.
 </p>
 
 ### Decisions, report and AI activity
-The *Decisions* page lists every fix the AI wants to apply; the incident report is written from recorded facts only
-(Markdown or PDF); *AI activity* shows each investigation step by step — what the AI looked at, through which tool,
-and what it concluded.
+The *Decisions* page lists every fix the AI wants to apply.
 
-<p>
-  <img src="docs/images/readme/decisions.png" alt="Decisions" width="49%">
-  <img src="docs/images/readme/report.png" alt="Incident report" width="49%">
-</p>
+![Decisions](docs/images/readme/decisions.png)
 
-![AI activity](docs/images/readme/agent-run.png)
+The incident report is written from recorded facts only: a summary, **how it was fixed** (which action ran, who
+approved it, when, and the verified recovery), the outcome and how to prevent it. It is shown in the language you
+choose; the Markdown and PDF downloads are the English record.
+
+![Incident report, switching between English and Turkish](docs/images/readme/tour-report.gif)
+
+*AI activity* shows each investigation step by step: what the AI looked at, through which tool, and what it
+concluded.
+
+![AI activity](docs/images/readme/tour-agent.gif)
 
 ### Services, logs and fault simulation
 Health and measurements of every service, with a panel to break a demo service on purpose (database outage, failing
 requests, slow responses, crash, CPU overload, stuck message processing) and watch AgentOps react. *Live logs* streams
 and searches every log line.
 
-<p>
-  <img src="docs/images/readme/services.png" alt="Services and fault simulation" width="49%">
-  <img src="docs/images/readme/logs.png" alt="Live logs" width="49%">
-</p>
+![Services and their measurements](docs/images/readme/tour-services.gif)
+
+![Live logs](docs/images/readme/tour-logs.gif)
 
 ### Knowledge base, AI tools, audit and settings
 Upload runbooks and repository docs and ask questions answered with citations; see what the AI is allowed to look at
 and do (MCP tools) and every call it made; search the audit log; tune detection rules, notification channels, users
 and the AI provider.
 
+![Asking the knowledge base](docs/images/readme/tour-knowledge.gif)
+
 <p>
-  <img src="docs/images/readme/knowledge.png" alt="Knowledge base" width="49%">
-  <img src="docs/images/readme/mcp.png" alt="AI tools" width="49%">
-</p>
-<p>
-  <img src="docs/images/readme/audit.png" alt="Audit log" width="49%">
-  <img src="docs/images/readme/rules.png" alt="Detection rules" width="49%">
+  <img src="docs/images/readme/mcp.png" alt="AI tools" width="32%">
+  <img src="docs/images/readme/audit.png" alt="Audit log" width="32%">
+  <img src="docs/images/readme/rules.png" alt="Detection rules" width="32%">
 </p>
 
 ### Look and feel
-A light theme for those who prefer it, and a ⌘K quick search that jumps to any page or incident from the keyboard.
+English or Turkish, dark or light, switched from the header; and a ⌘K quick search that jumps to any page or incident
+from the keyboard.
 
 <p>
-  <img src="docs/images/readme/home-light.png" alt="Overview in the light theme" width="49%">
-  <img src="docs/images/readme/palette.png" alt="Quick search" width="49%">
+  <img src="docs/images/readme/tour-look.gif" alt="Switching language and theme" width="49%">
+  <img src="docs/images/readme/tour-palette.gif" alt="Quick search" width="49%">
 </p>
 
-### On a phone, in Turkish
-<p align="center"><img src="docs/images/readme/mobile.png" alt="Home page on a phone, in Turkish" width="300"></p>
+### On a phone
+<p align="center"><img src="docs/images/readme/tour-mobile.gif" alt="The dashboard on a phone" width="300"></p>
 
 ## Quick start
 
@@ -421,7 +424,7 @@ All services read environment variables; [.env.example](.env.example) documents 
 | `APPROVAL_TTL_SECONDS` | `1800` | how long an approval stays valid |
 | `EMBEDDING_PROVIDER` | `hash` | `hash` (offline) or `openai_compatible` embeddings |
 | `GITHUB_TOKEN` / `GITHUB_REPOSITORIES` | — | GitHub docs import, commits and (approved) issues; with a token only listed repositories |
-| `SETTLE_SECONDS` | `120` | after a resolution, error-rate/latency tails on related services do not open new incidents |
+| `SETTLE_SECONDS` | `120` | after a resolution, error-rate/latency after-effects on related services (the rate-window tail, the blip of a restart) wait this long before they can open an incident |
 | `MAX_EVENT_AGE_SECONDS` | `300` | logs and metric snapshots older than this are not evaluated (no incidents from a replayed backlog) |
 | `SMTP_HOST` … / `SLACK_WEBHOOK_URL` / `NOTIFY_WEBHOOK_SECRET` | — | notification channels |
 | `DASHBOARD_PORT` / `GATEWAY_PORT` | `3000` / `8000` | host ports |

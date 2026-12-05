@@ -158,7 +158,7 @@ Altında analiz sade bir dille yer alır:
 
 Zaman çizelgesi, kanıt kimlikleri ve ham veriler alttaki sekmelerdedir.
 
-![Olay analizi](docs/images/readme/incident-story-tr.png)
+![Olay sayfası: sürenin nereye gittiği, analiz ve zaman çizelgesi](docs/images/readme/tour-incident-tr.gif)
 
 ### Karar vermek
 Onay penceresi, onayın tam olarak neye izin verdiğini açıklar: yalnızca bu işleme, bir kez; ardından toparlanma
@@ -171,17 +171,24 @@ gittiğini gösterir (yapay zekâ analizi, insan kararı, düzeltme, doğrulama)
 </p>
 
 ### Kararlar, rapor ve yapay zekâ etkinliği
-- *Kararlar* sayfası, yapay zekânın uygulamak istediği tüm düzeltmeleri listeler.
-- Olay raporu yalnızca kayıtlı gerçeklerden yazılır (Markdown veya PDF).
-- *Yapay zekâ etkinliği* her incelemeyi adım adım gösterir: yapay zekâ neye baktı, hangi aracı kullandı ve ne sonuca
-  vardı.
+*Kararlar* sayfası, yapay zekânın uygulamak istediği tüm düzeltmeleri listeler.
 
-<p>
-  <img src="docs/images/readme/decisions.png" alt="Kararlar" width="49%">
-  <img src="docs/images/readme/report.png" alt="Olay raporu" width="49%">
-</p>
+![Kararlar](docs/images/readme/decisions.png)
 
-![Yapay zekâ etkinliği](docs/images/readme/agent-run.png)
+Olay raporu yalnızca kayıtlı gerçeklerden yazılır:
+- özet;
+- **nasıl çözüldüğü**: hangi işlemin çalıştığı, kimin ne zaman onayladığı ve doğrulanan toparlanma;
+- sonuç;
+- tekrarlanmaması için öneriler.
+
+Rapor seçtiğiniz dilde gösterilir. Markdown ve PDF dosyaları İngilizce kayıttır.
+
+![Olay raporu, Türkçe ile İngilizce arasında geçiş](docs/images/readme/tour-report-tr.gif)
+
+*Yapay zekâ etkinliği* her incelemeyi adım adım gösterir: yapay zekâ neye baktı, hangi aracı kullandı ve ne sonuca
+vardı.
+
+![Yapay zekâ etkinliği](docs/images/readme/tour-agent-tr.gif)
 
 ### Servisler, loglar ve arıza simülasyonu
 Her servisin sağlığı ve ölçümleri bu sayfadadır. Bir panelden bir demo servisini kasıtlı olarak bozabilir ve
@@ -195,10 +202,9 @@ AgentOps'un tepkisini izleyebilirsiniz. Seçilebilecek arızalar:
 
 *Canlı loglar* sayfası tüm log satırlarını canlı akıtır ve aranabilir kılar.
 
-<p>
-  <img src="docs/images/readme/services.png" alt="Servisler ve arıza simülasyonu" width="49%">
-  <img src="docs/images/readme/logs.png" alt="Canlı loglar" width="49%">
-</p>
+![Servisler ve ölçümleri](docs/images/readme/tour-services-tr.gif)
+
+![Canlı loglar](docs/images/readme/tour-logs-tr.gif)
 
 ### Bilgi bankası, yapay zekâ araçları, denetim ve ayarlar
 - Runbook ve depo dokümanları yükleyebilir, kaynak gösterilerek yanıtlanan sorular sorabilirsiniz.
@@ -206,26 +212,25 @@ AgentOps'un tepkisini izleyebilirsiniz. Seçilebilecek arızalar:
 - Denetim kaydında arama yapabilirsiniz.
 - Tespit kurallarını, bildirim kanallarını, kullanıcıları ve yapay zekâ sağlayıcısını ayarlayabilirsiniz.
 
+![Bilgi bankasına soru sormak](docs/images/readme/tour-knowledge-tr.gif)
+
 <p>
-  <img src="docs/images/readme/knowledge.png" alt="Bilgi bankası" width="49%">
-  <img src="docs/images/readme/mcp.png" alt="Yapay zekâ araçları" width="49%">
-</p>
-<p>
-  <img src="docs/images/readme/audit.png" alt="Denetim kaydı" width="49%">
-  <img src="docs/images/readme/rules.png" alt="Tespit kuralları" width="49%">
+  <img src="docs/images/readme/mcp.png" alt="Yapay zekâ araçları" width="32%">
+  <img src="docs/images/readme/audit.png" alt="Denetim kaydı" width="32%">
+  <img src="docs/images/readme/rules.png" alt="Tespit kuralları" width="32%">
 </p>
 
 ### Görünüm
-- Tercih edenler için açık tema.
-- Klavyeden herhangi bir sayfaya veya olaya atlamayı sağlayan ⌘K hızlı arama.
+- Üst çubuktan Türkçe ya da İngilizce, koyu ya da açık tema seçilir.
+- ⌘K hızlı arama, klavyeden herhangi bir sayfaya veya olaya atlar.
 
 <p>
-  <img src="docs/images/readme/home-light.png" alt="Açık temada genel bakış" width="49%">
-  <img src="docs/images/readme/palette.png" alt="Hızlı arama" width="49%">
+  <img src="docs/images/readme/tour-look-tr.gif" alt="Dil ve tema değişimi" width="49%">
+  <img src="docs/images/readme/tour-palette-tr.gif" alt="Hızlı arama" width="49%">
 </p>
 
 ### Telefonda
-<p align="center"><img src="docs/images/readme/mobile.png" alt="Telefonda ana sayfa" width="300"></p>
+<p align="center"><img src="docs/images/readme/tour-mobile-tr.gif" alt="Telefonda panel" width="300"></p>
 
 ## Hızlı başlangıç
 
@@ -487,7 +492,7 @@ açıklanmıştır.
 | `APPROVAL_TTL_SECONDS` | `1800` | bir onayın ne kadar süre geçerli kalacağı |
 | `EMBEDDING_PROVIDER` | `hash` | `hash` (çevrimdışı) veya `openai_compatible` embedding'ler |
 | `GITHUB_TOKEN` / `GITHUB_REPOSITORIES` | — | GitHub doküman içe aktarımı, commit'ler ve (onaylı) issue'lar; token varsa yalnızca listedeki depolar |
-| `SETTLE_SECONDS` | `120` | çözümden sonra ilişkili servislerdeki hata oranı/gecikme kuyrukları yeni olay açmaz |
+| `SETTLE_SECONDS` | `120` | çözümden sonra ilişkili servislerdeki hata oranı/gecikme artçıları (ölçüm penceresinin kuyruğu, yeniden başlatmanın kısa sıçraması) olay açmadan önce bu kadar beklenir |
 | `MAX_EVENT_AGE_SECONDS` | `300` | bundan eski log ve ölçümler değerlendirilmez (biriken eski veri olay açmaz) |
 | `SMTP_HOST` … / `SLACK_WEBHOOK_URL` / `NOTIFY_WEBHOOK_SECRET` | — | bildirim kanalları |
 | `DASHBOARD_PORT` / `GATEWAY_PORT` | `3000` / `8000` | host portları |
