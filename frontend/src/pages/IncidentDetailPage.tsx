@@ -40,7 +40,8 @@ import { cn } from "@/lib/cn";
 import { formatDateTime, formatDuration, formatPercentWhole, formatSpan, formatTime, timeAgo } from "@/lib/format";
 import { localizeAnalysis, localizePlan } from "@/lib/localize";
 import { TRANSITIONS } from "@/lib/incidents";
-import { actionSentence, actorName, confidenceWords, evidenceCard, eventText, groupEvidence, humanizeActions, incidentSteps, incidentTitle, nextStep, riskWords, ruleName, stageIndex, STATUS_KEYS } from "@/lib/narrative";
+import { type ReportFacts, reportText } from "@/lib/report";
+import { actionSentence, actorName, confidenceWords, evidenceCard, eventText, groupEvidence, incidentSteps, incidentTitle, nextStep, riskWords, ruleName, stageIndex, STATUS_KEYS } from "@/lib/narrative";
 import { P } from "@/lib/permissions";
 import { groupPhases, milestones, type Phase, type PhaseGroup, secondsBetween, SIGNAL_EVENTS } from "@/lib/story";
 
@@ -472,7 +473,7 @@ function ApprovalsPanel({ incident }: { incident: Incident }) {
 
 function ReportPanel({ incident }: { incident: Incident }) {
   const { can } = useAuth();
-  const t = useT();
+  const { t, language } = useI18n();
   const queryClient = useQueryClient();
   const report = useQuery({ queryKey: keys.report(incident.id), queryFn: () => reports.latest(incident.id), retry: false });
   const generate = useMutation({
@@ -481,12 +482,12 @@ function ReportPanel({ incident }: { incident: Incident }) {
   });
   const exporting = useMutation({ mutationFn: (format: "md" | "pdf") => reports.export(incident.id, incident.key, format) });
   const missing = report.error && (report.error as { status?: number }).status === 404;
-  const s = (report.data?.structured ?? {}) as Record<string, unknown>;
+  const text = report.data ? reportText((report.data.structured ?? {}) as ReportFacts, incident, t, language) : null;
   return (
     <Card>
       <CardHeader
         title={report.data ? t("report.titleVersion", { n: report.data.version }) : t("report.title")}
-        description={report.data ? t("report.generated", { by: report.data.generated_by, at: formatDateTime(report.data.generated_at) }) : t("report.factsOnly")}
+        description={report.data ? t("report.generated", { by: actorName(report.data.generated_by, t), at: formatDateTime(report.data.generated_at) }) : t("report.factsOnly")}
         actions={
           <>
             {can(P.incidentsWrite) && (
@@ -511,20 +512,27 @@ function ReportPanel({ incident }: { incident: Incident }) {
           <EmptyState title={t("report.empty")} description={t("report.emptyHint")} />
         ) : report.error ? (
           <ErrorState error={report.error} onRetry={() => report.refetch()} />
-        ) : (
+        ) : text && (
           <div className="space-y-4">
             <Section title={t("report.summary")}>
-              <p>{humanizeActions(String(s.executive_summary ?? ""), t)}</p>
+              <p>{text.summary}</p>
+            </Section>
+            <Section title={t("report.fix")}>
+              <ul className="list-disc pl-5">
+                {text.fix.map((step, i) => <li key={i}>{step}</li>)}
+                {text.fix.length === 0 && <li className="text-muted">{t("report.noneRecorded")}</li>}
+              </ul>
             </Section>
             <Section title={t("report.outcome")}>
-              <p>{humanizeActions(String(s.resolution_outcome ?? ""), t)}</p>
+              <p>{text.outcome}</p>
             </Section>
             <Section title={t("report.prevention")}>
               <ul className="list-disc pl-5">
-                {((s.preventive_recommendations as string[] | undefined) ?? []).map((r) => <li key={r}>{r}</li>)}
-                {!((s.preventive_recommendations as string[] | undefined) ?? []).length && <li className="text-muted">{t("report.noneRecorded")}</li>}
+                {text.prevention.map((r, i) => <li key={i}>{r}</li>)}
+                {text.prevention.length === 0 && <li className="text-muted">{t("report.noneRecorded")}</li>}
               </ul>
             </Section>
+            {language !== "en" && <p className="text-xs text-muted">{t("report.englishNote")}</p>}
             <details className="group text-[13px]">
               <summary className="flex cursor-pointer list-none items-center gap-1 text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
                 <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden />

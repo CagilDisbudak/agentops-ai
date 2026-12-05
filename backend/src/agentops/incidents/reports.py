@@ -50,6 +50,52 @@ def _human(seconds: float | None) -> str:
     return f"{hours}h {minutes}m {secs}s" if hours else f"{minutes}m {secs}s"
 
 
+def _action_text(action: str, parameters: dict[str, Any]) -> str:
+    """An approved action as a short sentence ("Restart payment-service")."""
+    service = parameters.get("service", "?")
+    if action == "restart_demo_service":
+        return f"Restart {service}"
+    if action == "scale_deployment":
+        return f"Scale {service} to {parameters.get('replicas', '?')} replicas"
+    if action == "create_github_issue":
+        return f"Open a GitHub issue in {parameters.get('repo', 'GitHub')}"
+    return action.replace("_", " ")
+
+
+_VERIFIED = re.compile(r"Recovery verified: (.+) healthy\.$")
+
+
+def fix_steps(incident: Incident, approvals: list[ApprovalRequest]) -> list[str]:
+    """How the incident was fixed, from the recorded decisions and executions only."""
+    steps: list[str] = []
+    for a in approvals:
+        action = _action_text(a.action, a.parameters or {})
+        by = a.decided_by or "?"
+        note = f' ("{a.decision_comment}")' if a.decision_comment else ""
+        if a.status == "executed":
+            steps.append(f"{action}: approved by {by}{note}, executed {_iso(a.executed_at)}, succeeded.")
+        elif a.status == "failed":
+            error = str((a.execution_result or {}).get("error", "")).strip()
+            steps.append(
+                f"{action}: approved by {by}{note}, executed {_iso(a.executed_at)}, failed: {error or 'no detail'}."
+            )
+        elif a.status == "rejected":
+            steps.append(f"{action}: rejected by {by}{note}; not executed.")
+        elif a.status == "expired":
+            steps.append(f"{action}: the approval expired without being used.")
+        elif a.status in ("approved", "executing"):
+            steps.append(f"{action}: approved by {by}{note}, not executed yet.")
+        else:
+            steps.append(f"{action}: waiting for a decision.")
+    if incident.status == "RESOLVED":
+        verified = _VERIFIED.search(incident.resolution_summary or "")
+        if verified:
+            steps.append(f"Recovery verified: {verified.group(1)} healthy.")
+        elif not any(a.status == "executed" for a in approvals):
+            steps.append(f"Resolved by hand: {incident.resolution_summary or 'no summary recorded'}")
+    return steps
+
+
 def build_structured(
     incident: Incident,
     timeline: list[IncidentEvent],
@@ -116,6 +162,8 @@ def build_structured(
                     "status": a.status,
                     "requested_by": a.requested_by,
                     "decided_by": a.decided_by,
+                    "decided_at": _iso(a.decided_at),
+                    "comment": a.decision_comment,
                     "executed_at": _iso(a.executed_at),
                     "result": a.execution_result,
                 }
@@ -123,6 +171,8 @@ def build_structured(
             ],
         },
         "resolution_outcome": outcome,
+        "resolution_summary": incident.resolution_summary,
+        "how_it_was_fixed": fix_steps(incident, approvals),
         "preventive_recommendations": list(analysis.get("recommended_next_steps", [])),
         "timeline": [
             {"occurred_at": _iso(e.occurred_at), "type": e.type, "actor": e.actor, "message": e.message}
@@ -205,7 +255,10 @@ def render_markdown(report: dict[str, Any], *, version: int, generated_at: datet
         lines.append("")
     if not proposed and not approvals:
         lines += ["No remediation was proposed or executed.", ""]
+    lines += ["## How it was fixed", ""]
+    lines += [f"- {md(step, 600)}" for step in report.get("how_it_was_fixed", [])] or ["- No fix was recorded."]
     lines += [
+        "",
         "## Resolution outcome",
         "",
         md(report["resolution_outcome"], 2000),
@@ -429,6 +482,8 @@ def render_pdf(report: dict[str, Any], *, version: int, generated_at: datetime, 
         )
     if not proposed and not approvals:
         paragraph("No remediation was proposed or executed.")
+    heading("How it was fixed")
+    bullets(report.get("how_it_was_fixed") or ["No fix was recorded."])
     heading("Resolution outcome")
     paragraph(report["resolution_outcome"])
     heading("Preventive recommendations")

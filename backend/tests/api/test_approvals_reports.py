@@ -266,12 +266,19 @@ class TestReports:
         assert structured["preventive_recommendations"] == ["Add pool health checks"]
         assert structured["remediation"]["approvals"][0]["status"] == "rejected"
         assert "Resolved after" in structured["resolution_outcome"]
+        # The approval was cancelled when a person resolved the incident: the report says so instead of a fix.
+        assert structured["how_it_was_fixed"] == [
+            'Restart payment-service: rejected by system ("Incident resolved before the action was executed"); '
+            "not executed.",
+            "Resolved by hand: Restarted payment-service",
+        ]
         for heading in (
             "Executive summary",
             "Affected services",
             "Root cause analysis",
             "Supporting evidence",
             "Remediation steps",
+            "How it was fixed",
             "Resolution outcome",
             "Preventive recommendations",
             "Timeline",

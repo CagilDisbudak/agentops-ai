@@ -8,6 +8,7 @@ import { TRANSITIONS } from "@/lib/incidents";
 import { localizeAnalysis, localizeApproval, localizePlan } from "@/lib/localize";
 import { actorName, evidenceCard, eventText, incidentTitle, nextStep, resolutionText, ruleName } from "@/lib/narrative";
 import { hasAll, P } from "@/lib/permissions";
+import { type ReportFacts, reportText } from "@/lib/report";
 import { groupPhases, milestones } from "@/lib/story";
 import { matches } from "@/pages/LogExplorerPage";
 
@@ -204,5 +205,53 @@ describe("incident story", () => {
     const events = [at(1, "created"), at(2, "remediation_executed"), at(4, "signal_correlated"), at(5, "report_generated")];
     const verify = groupPhases(events).find((g) => g.phase === "verify");
     expect(verify?.start).toBe("2026-12-05T10:02:00Z");
+  });
+});
+
+describe("incident report in the reader's language", () => {
+  const tr = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate("tr", key, vars);
+  const en = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate("en", key, vars);
+  const incident = {
+    severity: "high",
+    status: "RESOLVED",
+    affected_services: ["payment-service", "order-service"],
+    rule_id: "db_connection_failure",
+    created_at: "2026-12-05T20:45:43Z",
+    resolution_summary:
+      'Resolved by the AI agent after human approval: restart_demo_service {"service": "payment-service"} succeeded (approved by admin@agentops.local). Recovery verified: payment-service healthy.',
+    ai_analysis: null,
+  } as unknown as Incident;
+  const facts: ReportFacts = {
+    severity: "high",
+    status: "RESOLVED",
+    affected_services: ["payment-service", "order-service"],
+    rule_id: "db_connection_failure",
+    created_at: "2026-12-05T20:45:43Z",
+    time_to_resolve_seconds: 54,
+    root_cause: { summary: "payment-service cannot reach its database.", confidence: 0.95 },
+    remediation: {
+      approvals: [
+        { action: "restart_demo_service", parameters: { service: "payment-service" }, status: "rejected", decided_by: "system", comment: "Incident resolved before the action was executed" },
+        { action: "restart_demo_service", parameters: { service: "payment-service" }, status: "executed", decided_by: "admin@agentops.local", comment: "Go ahead", executed_at: "2026-12-05T20:46:17Z" },
+      ],
+    },
+    preventive_recommendations: ["Check the pool"],
+  };
+
+  it("writes summary, fix and outcome from the recorded facts", () => {
+    setFormatLanguage("tr"); // dates and durations follow the UI language, as in the app
+    const text = reportText(facts, incident, tr, "tr");
+    setFormatLanguage("en");
+    expect(text.summary).toMatch(/^payment-service, order-service servislerini etkileyen yüksek önemde bir olay; .+ “Veritabanı bağlantı hataları” kuralıyla tespit edildi\. Kök neden: payment-service cannot reach its database \(Yapay zekânın güveni %95\)\.$/);
+    expect(text.fix[0]).toBe("payment-service servisini yeniden başlat: sistem reddetti; çalıştırılmadı.");
+    expect(text.fix[1]).toMatch(/^payment-service servisini yeniden başlat: admin@agentops\.local onayladı \(“Go ahead”\), .+ tarihinde çalıştırıldı, başarılı oldu\.$/);
+    expect(text.fix[2]).toBe("Toparlanma doğrulandı: payment-service sağlıklı.");
+    expect(text.outcome).toMatch(/^Tespitten 54 sn sonra çözüldü\. Yapay zekâ ajanı, insan onayından sonra çözdü: /);
+    expect(reportText(facts, incident, en, "en").fix[2]).toBe("Recovery verified: payment-service healthy.");
+  });
+
+  it("says when a person resolved the incident without a fix", () => {
+    const manual = { ...facts, remediation: { approvals: [] }, resolution_summary: "Rolled back the deploy" };
+    expect(reportText(manual, { ...incident, resolution_summary: "Rolled back the deploy" }, en, "en").fix).toEqual(["Resolved by hand: Rolled back the deploy"]);
   });
 });

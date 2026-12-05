@@ -51,6 +51,9 @@ frontend/
   not from the backend's English message, so they read in the user's language; platform actors get translated names
   (`actorName`), a person's own words (comments, decision notes) are kept as written, and the AI agent's resolution
   summary is translated from its fixed shape (`resolutionText`).
+  The incident report is shown the same way (`lib/report.ts`): summary, how it was fixed (each decision and execution,
+  the verified recovery) and outcome are written from the report's structured facts, the root cause and
+  recommendations come from the analysis translation; the Markdown and PDF downloads stay the English record.
 - **Themes:** dark (default) and light, switched with `data-theme` on `<html>` and stored in
   `localStorage["agentops.theme.v2"]` (the key was bumped when dark became the default, so earlier choices start
   over once). All colours are CSS variables in `index.css`; charts and the dependency graph use
