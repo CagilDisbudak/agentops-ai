@@ -45,7 +45,7 @@ LM Studio or Ollama.
 | Tool access | Model Context Protocol (MCP, official Python SDK) over Streamable HTTP and stdio |
 | Data and messaging | PostgreSQL 16, Redis, Apache Kafka (KRaft) |
 | Observability | Prometheus, Grafana, structured JSON logs, W3C trace context |
-| Dashboard | React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query, React Router, Recharts; English and Turkish, light and dark theme |
+| Dashboard | React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query, React Router, Recharts; English and Turkish, dark and light theme |
 | Security | JWT (RS256) with rotating refresh tokens, Argon2id, role-based access control, encrypted secrets, audit trail, prompt-injection defences |
 | Deployment | Docker Compose, Kubernetes (Kustomize, RBAC, network policies, Pod Security), nginx |
 | Quality | pytest (≈450 tests, 91 % coverage), mypy (strict), Ruff, Vitest + Testing Library, Playwright for screenshots |
@@ -101,32 +101,44 @@ flowchart LR
 
 The dashboard is written for two readers at once: someone who has never seen the platform should understand in a
 minute what is going on and whether anything needs them, and an engineer finds every technical detail one click
-away. It speaks **English and Turkish** (switch in the header), has a **light and a dark theme**, and works on phones.
+away. It speaks **English and Turkish** (switch in the header), is **dark by default** with a light theme, and works
+on phones. Colour always means the same thing: green is healthy, amber means a person has to decide, red is a
+problem and violet is the AI.
 
-### Home: is everything OK?
-One sentence at the top answers that question, with the single action that matters right now — here, a decision
-waiting for you. Below: how AgentOps works in four steps, the active problems with their progress, and the health of
-the customer-facing services. Charts and engineering numbers sit in a collapsed *Technical details* section, and terms
-such as MTTR have plain-language explanations.
+### Overview: is everything OK?
+When all is well, one sentence says so, next to three numbers (open incidents, time to detect, time to resolve) and a
+live map of the demo shop built from the services' real dependencies, with traffic moving along its lines.
 
-![Home page](docs/images/readme/home-notifications.png)
+![Overview when everything is healthy](docs/images/readme/home-calm.png)
+
+During an incident the same page says what broke, what the AI found and how sure it is, and puts the decision right
+there: the proposed fix in one sentence, why, what will happen, the risk, and *Approve and apply* or *Reject*. The
+failing service lights up on the map; below are what the AI did, step by step, and the impact.
+
+![Overview during an incident, with a decision waiting](docs/images/readme/home.png)
+
+Afterwards the overview tells the last incident from start to finish: detected, cause found, approved, fix applied,
+recovery verified, and how long each step took.
+
+![The last incident, start to finish](docs/images/readme/home-story.png)
 
 ### An incident, told as a story
-Every incident shows where it stands (Detected → AI investigating → Your decision → Fixing → Resolved) and what
-happens next. When the AI proposes a fix, the decision is right there: what it wants to do in one sentence ("Restart
+Every incident shows where it stands (Detected → AI investigating → Your decision → Fixing → Resolved). When the AI
+proposes a fix, the decision is at the top of the page: what it wants to do in one sentence ("Restart
 payment-service"), why, what will happen, and the risk explained.
 
 ![Incident waiting for a decision](docs/images/readme/incident-decision.png)
 
 Below it, the analysis in plain words: what happened, the most likely cause with the AI's confidence ("Very likely"),
-the evidence behind it, other possible explanations, and the proposed fix. Evidence IDs, the timeline and raw data
-are in the collapsed technical details.
+the evidence behind it (detections, log lines, runbooks and past incidents), other possible explanations and the
+recommended next steps. The timeline, evidence IDs and raw data are in the tabs underneath.
 
 ![Incident analysis](docs/images/readme/incident-story.png)
 
 ### Deciding
-Approving explains exactly what the approval allows: this one action, once, followed by a recovery check. After the
-fix the incident shows as resolved, with the report one click away.
+Approving explains exactly what the approval allows: this one action, once, followed by a recovery check. A resolved
+incident shows the total time from detection to verified recovery and where that time went (AI analysis, human
+decision, fix, verification), with the report one click away.
 
 <p>
   <img src="docs/images/readme/approve-dialog.png" alt="Approve dialog" width="49%">
@@ -170,15 +182,12 @@ and the AI provider.
 </p>
 
 ### Look and feel
-A sign-in page that shows what the product does, a dark theme, and a ⌘K quick search that jumps to any page or
-incident from the keyboard.
+A light theme for those who prefer it, and a ⌘K quick search that jumps to any page or incident from the keyboard.
 
 <p>
-  <img src="docs/images/readme/login.png" alt="Sign-in page" width="49%">
-  <img src="docs/images/readme/home-dark.png" alt="Home page in the dark theme" width="49%">
+  <img src="docs/images/readme/home-light.png" alt="Overview in the light theme" width="49%">
+  <img src="docs/images/readme/palette.png" alt="Quick search" width="49%">
 </p>
-
-![Quick search](docs/images/readme/palette.png)
 
 ### On a phone, in Turkish
 <p align="center"><img src="docs/images/readme/mobile.png" alt="Home page on a phone, in Turkish" width="300"></p>
@@ -213,6 +222,9 @@ Demo accounts (development defaults from `docker-compose.yml` — **change them 
 | Admin | `admin@agentops.local` | `Admin!Pass2026` | everything, incl. audit log, rules, channels, users |
 | Engineer | `engineer@agentops.local` | `Engineer!Pass2026` | approve actions, run the agent, inject faults, manage incidents and documents |
 | Viewer | `viewer@agentops.local` | `Viewer!Pass2026` | read-only |
+
+The sign-in form comes filled in with the demo admin, so signing in is a single Enter. Set
+`DASHBOARD_DEMO_LOGIN=false` (and rebuild the dashboard) when others can reach it.
 
 Stop with `docker compose down`; add `-v` to also delete the data volumes.
 
@@ -410,6 +422,7 @@ All services read environment variables; [.env.example](.env.example) documents 
 | `EMBEDDING_PROVIDER` | `hash` | `hash` (offline) or `openai_compatible` embeddings |
 | `GITHUB_TOKEN` / `GITHUB_REPOSITORIES` | — | GitHub docs import, commits and (approved) issues; with a token only listed repositories |
 | `SETTLE_SECONDS` | `120` | after a resolution, error-rate/latency tails on related services do not open new incidents |
+| `MAX_EVENT_AGE_SECONDS` | `300` | logs and metric snapshots older than this are not evaluated (no incidents from a replayed backlog) |
 | `SMTP_HOST` … / `SLACK_WEBHOOK_URL` / `NOTIFY_WEBHOOK_SECRET` | — | notification channels |
 | `DASHBOARD_PORT` / `GATEWAY_PORT` | `3000` / `8000` | host ports |
 

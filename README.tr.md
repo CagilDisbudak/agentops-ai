@@ -54,7 +54,7 @@ isterseniz OpenAI, LM Studio veya Ollama da kullanılabilir.
 | Araç erişimi | Model Context Protocol (MCP, resmi Python SDK), Streamable HTTP ve stdio |
 | Veri ve mesajlaşma | PostgreSQL 16, Redis, Apache Kafka (KRaft) |
 | Gözlemlenebilirlik | Prometheus, Grafana, yapılandırılmış JSON loglar, W3C trace context |
-| Panel | React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query, React Router, Recharts; Türkçe ve İngilizce, açık ve koyu tema |
+| Panel | React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query, React Router, Recharts; Türkçe ve İngilizce, koyu ve açık tema |
 | Güvenlik | JWT (RS256) ve dönen yenileme token'ları, Argon2id, rol tabanlı erişim kontrolü, şifrelenmiş sırlar, denetim kaydı, prompt injection savunmaları |
 | Dağıtım | Docker Compose, Kubernetes (Kustomize, RBAC, ağ politikaları, Pod Security), nginx |
 | Kalite | pytest (≈450 test, %91 kapsama), mypy (strict), Ruff, Vitest + Testing Library, ekran görüntüleri için Playwright |
@@ -112,24 +112,36 @@ Panel aynı anda iki okuyucu için tasarlandı:
 - Platformu ilk kez gören biri, neler olduğunu ve kendisine bir iş düşüp düşmediğini bir dakikada anlamalı.
 - Bir mühendis ise her teknik ayrıntıya tek tıkla ulaşabilmeli.
 
-Arayüz **Türkçe ve İngilizce** kullanılabilir; dil üst çubuktan değiştirilir. **Açık ve koyu tema** vardır ve
-telefonda da çalışır.
+Arayüz **Türkçe ve İngilizce** kullanılabilir; dil üst çubuktan değiştirilir. Varsayılan tema **koyu**dur, açık tema
+da vardır ve panel telefonda da çalışır. Renklerin anlamı her yerde aynıdır: yeşil sağlıklı, amber bir insanın karar
+vermesi gerektiği, kırmızı bir sorun, mor ise yapay zekâ demektir.
 
-### Ana sayfa: her şey yolunda mı?
-En üstteki tek cümle bu soruyu yanıtlar ve yanına o anda önemli olan tek işlemi koyar; aşağıdaki örnekte bu, sizi
-bekleyen bir karardır. Altında şunlar yer alır:
-- AgentOps'un dört adımda nasıl çalıştığı;
-- ilerlemeleriyle birlikte aktif sorunlar;
-- müşteriye açık servislerin sağlığı.
+### Genel bakış: her şey yolunda mı?
+Her şey yolundaysa bunu tek bir cümle söyler. Yanında üç sayı (açık olaylar, tespit süresi, çözüm süresi) ve demo
+mağazanın canlı haritası yer alır. Harita, servislerin gerçek bağımlılıklarından çizilir ve hatları üzerinde trafik
+akar.
 
-Grafikler ve mühendislik sayıları katlanmış *Teknik ayrıntılar* bölümündedir. MTTR gibi terimlerin yanında sade dilde
-açıklamalar vardır.
+![Her şey sağlıklıyken genel bakış](docs/images/readme/home-calm.png)
 
-![Ana sayfa](docs/images/readme/home-tr.png)
+Bir olay sırasında aynı sayfa neyin bozulduğunu, yapay zekânın ne bulduğunu ve bundan ne kadar emin olduğunu söyler.
+Karar da doğrudan buradadır:
+- önerilen düzeltme, tek cümleyle;
+- nedeni ve ne olacağı;
+- risk;
+- *Onayla ve uygula* ya da *Reddet*.
+
+Sorunlu servis haritada vurgulanır. Altında yapay zekânın adım adım ne yaptığı ve etki alanı görünür.
+
+![Karar bekleyen bir olay sırasında genel bakış](docs/images/readme/home-tr.png)
+
+Olay bittikten sonra genel bakış son olayı baştan sona anlatır: tespit, nedenin bulunması, onay, düzeltme, toparlanmanın
+doğrulanması ve her adımın ne kadar sürdüğü.
+
+![Son olay, baştan sona](docs/images/readme/home-story.png)
 
 ### Bir olay, hikâye gibi anlatılır
-Her olay hangi aşamada olduğunu (Tespit edildi → Yapay zekâ inceliyor → Sizin kararınız → Düzeltiliyor → Çözüldü) ve
-sırada ne olduğunu gösterir. Yapay zekâ bir düzeltme önerdiğinde karar doğrudan sayfadadır ve şunları içerir:
+Her olay hangi aşamada olduğunu gösterir (Tespit edildi → Yapay zekâ inceliyor → Sizin kararınız → Düzeltiliyor →
+Çözüldü). Yapay zekâ bir düzeltme önerdiğinde karar sayfanın en üstündedir ve şunları içerir:
 - yapmak istediği işlem, tek cümleyle ("payment-service servisini yeniden başlat");
 - nedeni;
 - ne olacağı;
@@ -140,17 +152,18 @@ sırada ne olduğunu gösterir. Yapay zekâ bir düzeltme önerdiğinde karar do
 Altında analiz sade bir dille yer alır:
 - ne olduğu;
 - yapay zekânın güveniyle ("Çok olası") birlikte en muhtemel neden;
-- bu sonuca götüren kanıtlar;
+- bu sonuca götüren kanıtlar (tespitler, log satırları, runbook'lar ve geçmiş olaylar);
 - diğer olası açıklamalar;
-- önerilen düzeltme.
+- önerilen sonraki adımlar.
 
-Kanıt kimlikleri, zaman çizelgesi ve ham veriler katlanmış teknik ayrıntılardadır.
+Zaman çizelgesi, kanıt kimlikleri ve ham veriler alttaki sekmelerdedir.
 
 ![Olay analizi](docs/images/readme/incident-story-tr.png)
 
 ### Karar vermek
 Onay penceresi, onayın tam olarak neye izin verdiğini açıklar: yalnızca bu işleme, bir kez; ardından toparlanma
-kontrol edilir. Düzeltmeden sonra olay çözüldü olarak görünür ve rapor bir tık uzaktadır.
+kontrol edilir. Çözülmüş bir olay, tespitten doğrulanmış toparlanmaya kadar geçen toplam süreyi ve bu sürenin nereye
+gittiğini gösterir (yapay zekâ analizi, insan kararı, düzeltme, doğrulama). Rapor bir tık uzaktadır.
 
 <p>
   <img src="docs/images/readme/approve-dialog.png" alt="Onay penceresi" width="49%">
@@ -203,16 +216,13 @@ AgentOps'un tepkisini izleyebilirsiniz. Seçilebilecek arızalar:
 </p>
 
 ### Görünüm
-- Ürünün ne yaptığını gösteren bir giriş sayfası.
-- Koyu tema.
+- Tercih edenler için açık tema.
 - Klavyeden herhangi bir sayfaya veya olaya atlamayı sağlayan ⌘K hızlı arama.
 
 <p>
-  <img src="docs/images/readme/login.png" alt="Giriş sayfası" width="49%">
-  <img src="docs/images/readme/home-dark.png" alt="Koyu temada ana sayfa" width="49%">
+  <img src="docs/images/readme/home-light.png" alt="Açık temada genel bakış" width="49%">
+  <img src="docs/images/readme/palette.png" alt="Hızlı arama" width="49%">
 </p>
-
-![Hızlı arama](docs/images/readme/palette.png)
 
 ### Telefonda
 <p align="center"><img src="docs/images/readme/mobile.png" alt="Telefonda ana sayfa" width="300"></p>
@@ -248,6 +258,9 @@ mutlaka değiştirin**.
 | Admin | `admin@agentops.local` | `Admin!Pass2026` | her şey: denetim kaydı, kurallar, kanallar ve kullanıcılar dahil |
 | Engineer | `engineer@agentops.local` | `Engineer!Pass2026` | aksiyon onaylama, ajanı çalıştırma, arıza oluşturma, olay ve doküman yönetimi |
 | Viewer | `viewer@agentops.local` | `Viewer!Pass2026` | yalnızca okuma |
+
+Giriş formu demo admin hesabıyla dolu gelir; oturum açmak için Enter'a basmanız yeterlidir. Panele başkaları da
+erişebiliyorsa `DASHBOARD_DEMO_LOGIN=false` yapın ve dashboard'u yeniden derleyin.
 
 Durdurmak için `docker compose down` kullanın. Veri volume'larını da silmek isterseniz komuta `-v` ekleyin.
 
@@ -475,6 +488,7 @@ açıklanmıştır.
 | `EMBEDDING_PROVIDER` | `hash` | `hash` (çevrimdışı) veya `openai_compatible` embedding'ler |
 | `GITHUB_TOKEN` / `GITHUB_REPOSITORIES` | — | GitHub doküman içe aktarımı, commit'ler ve (onaylı) issue'lar; token varsa yalnızca listedeki depolar |
 | `SETTLE_SECONDS` | `120` | çözümden sonra ilişkili servislerdeki hata oranı/gecikme kuyrukları yeni olay açmaz |
+| `MAX_EVENT_AGE_SECONDS` | `300` | bundan eski log ve ölçümler değerlendirilmez (biriken eski veri olay açmaz) |
 | `SMTP_HOST` … / `SLACK_WEBHOOK_URL` / `NOTIFY_WEBHOOK_SECRET` | — | bildirim kanalları |
 | `DASHBOARD_PORT` / `GATEWAY_PORT` | `3000` / `8000` | host portları |
 
