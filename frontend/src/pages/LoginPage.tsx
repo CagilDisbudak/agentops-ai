@@ -21,7 +21,7 @@ function FlowIllustration() {
   const lines = [t("login.demo.0"), t("login.demo.1"), t("login.demo.2"), t("login.demo.3"), t("login.demo.4")];
   const Icon = DEMO_ICONS[stage] ?? Siren;
   return (
-    <div className="animate-float relative rounded-2xl border border-white/15 bg-white/10 p-5 text-white shadow-2xl backdrop-blur-md">
+    <div className="relative rounded-2xl border border-white/15 bg-white/10 p-5 text-white shadow-2xl backdrop-blur-md">
       <div className="flex items-center justify-between">
         <span className="text-xs font-medium uppercase tracking-wider text-white/70">{t("login.demo.label")}</span>
         <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] text-white/80">payment-service</span>

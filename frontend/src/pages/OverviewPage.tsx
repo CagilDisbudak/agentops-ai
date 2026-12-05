@@ -24,7 +24,6 @@ import { useAuth } from "@/auth/AuthContext";
 import { KpiCard, StackedBars, TimeSeriesChart } from "@/components/charts";
 import { DependencyGraph } from "@/components/DependencyGraph";
 import {
-  AnimatedNumber,
   Badge,
   Button,
   Card,
@@ -126,52 +125,65 @@ function Hero({ active, pending, list }: { active: Incident[] | undefined; pendi
   const { user } = useAuth();
   const stats = useQuery({ queryKey: keys.incidentStats, queryFn: () => incidents.stats(24), refetchInterval: 60_000 });
   const usage = useQuery({ queryKey: keys.usage(7), queryFn: () => agent.usage(7) });
-  if (!active || !list) return <Skeleton className="h-64 rounded-3xl" />;
-  const s = situation(active, pending, list, t);
-  const healthy = list.filter((x) => x.status === "healthy").length;
+  const loading = !active || !list;
+  const s = loading ? null : situation(active, pending, list, t);
+  const total = list?.length ?? 0;
+  const healthy = list?.filter((x) => x.status === "healthy").length ?? 0;
   const firstName = (user?.full_name || user?.email || "").split(/[ @]/)[0] ?? "";
-  const gaugeTone = healthy === list.length ? "ok" : healthy >= list.length * 0.75 ? "warn" : "bad";
+  const gaugeTone = loading ? "brand" : healthy === total ? "ok" : healthy >= total * 0.75 ? "warn" : "bad";
   const st = stats.data;
   return (
     <section className="card-shadow mesh relative overflow-hidden rounded-3xl border border-border bg-surface-1 p-6 sm:p-8 animate-fade-up">
       <div className="grid items-center gap-8 lg:grid-cols-[1fr_auto]">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
-          <StatusOrb tone={s.tone}>
-            <s.icon className="size-7" />
-          </StatusOrb>
-          <div className="min-w-0">
+          {s ? (
+            <StatusOrb tone={s.tone}>
+              <s.icon className="size-7" />
+            </StatusOrb>
+          ) : (
+            <Skeleton className="size-16 shrink-0 rounded-full" />
+          )}
+          <div className="min-w-0 flex-1">
             <p className="text-sm font-medium text-muted">{greeting(t, firstName)}</p>
-            <h2 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{s.title}</h2>
-            <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-muted">{s.body}</p>
-            {s.action && (
-              <Button size="lg" variant="primary" className="mt-5" onClick={() => navigate(s.action!.to)}>
-                {s.action.label}
-                <ChevronRight className="size-4" />
-              </Button>
+            {s ? (
+              <>
+                <h2 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{s.title}</h2>
+                <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-muted">{s.body}</p>
+                {s.action && (
+                  <Button size="lg" variant="primary" className="mt-5" onClick={() => navigate(s.action!.to)}>
+                    {s.action.label}
+                    <ChevronRight className="size-4" />
+                  </Button>
+                )}
+              </>
+            ) : (
+              <div aria-hidden>
+                <Skeleton className="mt-2 h-8 w-2/3" />
+                <Skeleton className="mt-3 h-5 w-full max-w-xl" />
+                <Skeleton className="mt-2 h-5 w-1/2" />
+              </div>
             )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-6 lg:flex-nowrap">
           <RadialGauge
             value={healthy}
-            max={list.length}
+            max={total || 1}
             tone={gaugeTone}
-            label={<AnimatedNumber value={healthy} format={(n) => `${Math.round(n)}/${list.length}`} />}
+            label={loading ? "–" : `${healthy}/${total}`}
             sublabel={t("home.hero.healthy")}
           />
           <dl className="grid min-w-52 gap-3">
             {[
-              { label: t("kpi.mttd"), tip: t("kpi.mttd.tip"), value: st?.mttd_seconds, format: formatDuration },
-              { label: t("kpi.mttr"), tip: t("kpi.mttr.tip"), value: st?.mttr_seconds, format: formatDuration },
-              { label: t("kpi.investigations"), tip: t("kpi.investigations.tip"), value: usage.data?.runs, format: (n: number) => formatNumber(Math.round(n)) },
+              { label: t("kpi.mttd"), tip: t("kpi.mttd.tip"), value: formatDuration(st?.mttd_seconds) },
+              { label: t("kpi.mttr"), tip: t("kpi.mttr.tip"), value: formatDuration(st?.mttr_seconds) },
+              { label: t("kpi.investigations"), tip: t("kpi.investigations.tip"), value: formatNumber(usage.data?.runs) },
             ].map((item) => (
               <div key={item.label} className="flex items-center justify-between gap-6 rounded-xl border border-border bg-surface-1/70 px-4 py-2.5">
                 <dt className="flex items-center gap-1 text-sm text-muted">
                   {item.label} <InfoTip text={item.tip} />
                 </dt>
-                <dd className="text-lg font-semibold tabular-nums">
-                  {item.value === null || item.value === undefined ? "–" : <AnimatedNumber value={item.value} format={item.format} />}
-                </dd>
+                <dd className="text-lg font-semibold tabular-nums">{item.value}</dd>
               </div>
             ))}
           </dl>
@@ -485,7 +497,8 @@ export default function OverviewPage() {
             description={t("home.incidents.description")}
             actions={<Link to="/incidents" className="text-sm font-medium text-accent hover:underline">{t("common.viewAll")}</Link>}
           />
-          <QueryView query={active} skeleton={<Skeleton className="m-6 h-32" />}>
+          <div className="min-h-60">
+          <QueryView query={active} skeleton={<Skeleton className="m-6 h-48" />}>
             {(page) =>
               page.items.length === 0 ? (
                 <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
@@ -498,6 +511,7 @@ export default function OverviewPage() {
               )
             }
           </QueryView>
+          </div>
         </Card>
         <div className="lg:col-span-2">
           <LiveActivity />

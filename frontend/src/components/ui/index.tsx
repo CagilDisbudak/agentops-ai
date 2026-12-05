@@ -656,29 +656,6 @@ export function Sparkline({ values, tone = "brand", height = 36, className }: {
   );
 }
 
-/** Counts up to ``value`` once, for headline numbers. */
-export function AnimatedNumber({ value, format = (n) => Math.round(n).toLocaleString() }: { value: number; format?: (n: number) => string }) {
-  const [shown, setShown] = useState(0);
-  useEffect(() => {
-    if (typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-      setShown(value);
-      return;
-    }
-    let frame = 0;
-    const start = performance.now();
-    const from = 0;
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / 900);
-      const eased = 1 - Math.pow(1 - t, 3);
-      setShown(from + (value - from) * eased);
-      if (t < 1) frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [value]);
-  return <>{format(shown)}</>;
-}
-
 /** A rounded square icon on a soft brand tint. */
 export function IconTile({ children, tone = "brand", className }: { children: ReactNode; tone?: "brand" | "ok" | "warn" | "bad" | "neutral"; className?: string }) {
   const tones = {
