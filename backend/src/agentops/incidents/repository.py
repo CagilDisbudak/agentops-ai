@@ -10,10 +10,11 @@ from sqlalchemy import ColumnElement, Text, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentops.common.db import utcnow
-from agentops.contracts.events import IncidentStatus, Severity
+from agentops.contracts.events import ApprovalStatus, IncidentStatus, Severity
 from agentops.incidents.domain import ACTIVE_STATUSES, RuleDefinition, RuleKind, param_defaults
 from agentops.incidents.models import (
     INCIDENT_NUMBER_SEQUENCE,
+    ApprovalRequest,
     DetectionRuleRecord,
     Incident,
     IncidentEvent,
@@ -130,6 +131,15 @@ class IncidentRepository:
         )
         stmt = select(Incident).where(*conditions).order_by(*order).limit(limit).offset(offset)
         return list((await self.session.execute(stmt)).scalars()), total
+
+    async def remediated(self, incident_id: uuid.UUID) -> bool:
+        """Whether an approved action was executed successfully for the incident."""
+        stmt = (
+            select(ApprovalRequest.id)
+            .where(ApprovalRequest.incident_id == incident_id, ApprovalRequest.status == ApprovalStatus.EXECUTED.value)
+            .limit(1)
+        )
+        return (await self.session.scalar(stmt)) is not None
 
     async def resolved_since(self, since: datetime) -> list[Incident]:
         stmt = (

@@ -348,10 +348,18 @@ class IncidentManager:
     async def _settling(
         self, repo: IncidentRepository, signal: Signal, related: set[str], now: datetime
     ) -> Incident | None:
-        """A just-resolved incident this breach belongs to, if the breach is only the tail of its rate window.
+        """A just-resolved incident this breach belongs to, if it is only an after-effect of that incident.
 
-        Only for windowed rules, only when the breach started before the incident was resolved, and only during
-        the settling period: a problem that is still there afterwards (or starts after the fix) opens an incident.
+        Only for windowed rules (error rate, latency) on the incident's services or their neighbours, and only during
+        the settling period after the resolution. Two after-effects qualify:
+
+        * the tail of the rate window: the breach started before the incident was resolved;
+        * the expected impact of the fix: the incident was resolved by an executed action (a restart fails or slows
+          the requests in flight), and the breach started after it.
+
+        The rule is re-armed while settling, so a breach that is still there when the period ends opens an incident:
+        a real problem is delayed by at most the settling period, never hidden. After a resolution without an executed
+        action (a person fixed it) a breach that starts afterwards opens an incident right away.
         """
         if signal.rule.kind not in SETTLING_KINDS or self._settle.total_seconds() <= 0:
             return None
@@ -359,7 +367,7 @@ class IncidentManager:
             services = set(incident.affected_services)
             if incident.resolved_at is None or not (signal.service in services or related & services):
                 continue
-            if signal.first_observed_at <= incident.resolved_at:
+            if signal.first_observed_at <= incident.resolved_at or await repo.remediated(incident.id):
                 return incident
         return None
 

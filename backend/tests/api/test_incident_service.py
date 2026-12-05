@@ -20,12 +20,12 @@ from agentops.common.config import Environment
 from agentops.common.db import Database, utcnow
 from agentops.common.events import InMemoryEventBus
 from agentops.common.security.tokens import TokenType
-from agentops.contracts.events import LogIngested, LogLevel, MetricsSnapshot
+from agentops.contracts.events import ApprovalStatus, LogIngested, LogLevel, MetricsSnapshot
 from agentops.contracts.topics import AUDIT_EVENTS, INCIDENTS_EVENTS, LOGS_INGESTED, METRICS_SNAPSHOTS
 from agentops.incidents.config import IncidentSettings
 from agentops.incidents.domain import DEFAULT_RULES, EvidenceItem, Recovery, Signal, describe, fingerprint_for
 from agentops.incidents.main import IncidentContainer, build_container, create_incident_app
-from agentops.incidents.models import Incident
+from agentops.incidents.models import ApprovalRequest, Incident
 from agentops.incidents.service import IncidentManager, SignalAction
 from agentops.incidents.topology import StaticTopology
 from tests.conftest import DATABASE_URL, TEST_JWT_SECRET, bearer
@@ -225,7 +225,7 @@ class TestDeduplicationAndCorrelation:
         assert tail.action == SignalAction.SETTLING and tail.incident_id == root.incident_id
         assert env.events("incident.created") and len(env.events("incident.created")) == 1
 
-    async def test_breach_starting_after_resolution_opens_an_incident(
+    async def test_breach_starting_after_a_manual_resolution_opens_an_incident(
         self, env: Env, make_token: Callable[..., str]
     ) -> None:
         root = await env.manager.handle_signal(signal("db_connection_failure", "payment-service"))
@@ -233,6 +233,35 @@ class TestDeduplicationAndCorrelation:
         await asyncio.sleep(0.01)
         new = await env.manager.handle_signal(signal("http_5xx_rate", "order-service", first_seconds_ago=0))
         assert new.action == SignalAction.CREATED
+
+    async def test_latency_right_after_an_executed_fix_is_held_until_settling_ends(
+        self, env: Env, make_token: Callable[..., str]
+    ) -> None:
+        root = await env.manager.handle_signal(signal("db_connection_failure", "payment-service"))
+        # The agent restarted payment-service (an executed approval), then the incident was resolved.
+        async with env.container.db.session() as session:
+            session.add(
+                ApprovalRequest(
+                    incident_id=root.incident_id,
+                    action="restart_demo_service",
+                    parameters={"service": "payment-service"},
+                    reasoning="restart",
+                    expected_impact="in-flight requests fail",
+                    risk_level="medium",
+                    status=ApprovalStatus.EXECUTED.value,
+                    requested_by="AI Agent Service",
+                    expires_at=utcnow() + timedelta(hours=1),
+                )
+            )
+        await self.resolve(env, make_token(), root.incident_id)
+        await asyncio.sleep(0.01)
+        # Requests that were in flight during the restart push order-service's p95 up after the resolution.
+        blip = await env.manager.handle_signal(signal("high_latency", "order-service", first_seconds_ago=0))
+        assert blip.action == SignalAction.SETTLING and blip.incident_id == root.incident_id
+        # Still breaching when the settling period is over: a real problem, so it opens an incident.
+        env.manager._settle = timedelta(seconds=0)
+        persisting = await env.manager.handle_signal(signal("high_latency", "order-service", first_seconds_ago=0))
+        assert persisting.action == SignalAction.CREATED
 
     async def test_settling_ends_and_only_applies_to_windowed_rules(
         self, env: Env, make_token: Callable[..., str]
