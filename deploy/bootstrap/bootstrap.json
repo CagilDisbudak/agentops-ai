@@ -1,0 +1,63 @@
+{
+  "users": [
+    {
+      "email": "admin@agentops.local",
+      "password_env": "DEMO_ADMIN_PASSWORD",
+      "role": "admin",
+      "full_name": "Platform Admin"
+    },
+    {
+      "email": "engineer@agentops.local",
+      "password_env": "DEMO_ENGINEER_PASSWORD",
+      "role": "engineer",
+      "full_name": "On-call Engineer"
+    },
+    {
+      "email": "viewer@agentops.local",
+      "password_env": "DEMO_VIEWER_PASSWORD",
+      "role": "viewer",
+      "full_name": "Read-only Viewer"
+    }
+  ],
+  "service_clients": [
+    {
+      "client_id": "incident-service",
+      "client_secret_env": "INCIDENT_SERVICE_CLIENT_SECRET",
+      "scopes": [
+        "services:read"
+      ],
+      "name": "Incident Management Service"
+    },
+    {
+      "client_id": "agent-service",
+      "client_secret_env": "AGENT_SERVICE_CLIENT_SECRET",
+      "scopes": [
+        "mcp:read",
+        "mcp:write",
+        "incidents:read",
+        "incidents:write",
+        "logs:read",
+        "metrics:read",
+        "services:read",
+        "knowledge:read"
+      ],
+      "name": "AI Agent Service"
+    },
+    {
+      "client_id": "rag-service",
+      "client_secret_env": "RAG_SERVICE_CLIENT_SECRET",
+      "scopes": [
+        "incidents:read"
+      ],
+      "name": "RAG Service (incident history indexing)"
+    },
+    {
+      "client_id": "mcp-server",
+      "client_secret_env": "MCP_SERVER_CLIENT_SECRET",
+      "scopes": [
+        "approvals:validate"
+      ],
+      "name": "MCP Server (approval checks)"
+    }
+  ]
+}

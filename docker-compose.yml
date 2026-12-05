@@ -1,0 +1,523 @@
+# AgentOps local environment.  Usage:  docker compose up --build
+#
+# Works without a .env file (development defaults below). Copy .env.example to .env to override.
+# Services are added here as each implementation phase lands (see TASKS.md).
+
+name: agentops
+
+x-backend-env: &backend-env
+  ENVIRONMENT: ${ENVIRONMENT:-development}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  LOG_JSON: "true"
+  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-agentops}:${POSTGRES_PASSWORD:-agentops}@postgres:5432/${POSTGRES_DB:-agentops}
+  REDIS_URL: redis://redis:6379/0
+  KAFKA_ENABLED: "true"
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  JWT_SECRET: ${JWT_SECRET:-insecure-development-secret-change-me-0123456789}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+  AUTH_SERVICE_URL: http://auth-service:8001
+  SHUTDOWN_GRACE_SECONDS: "10"
+
+x-backend-service: &backend-service
+  restart: unless-stopped
+  stop_grace_period: 15s
+  networks: [agentops]
+
+x-platform-deps: &platform-deps
+  migrate: { condition: service_completed_successfully }
+  redis: { condition: service_healthy }
+  kafka-init: { condition: service_completed_successfully }
+
+# Demo services share one image; DEMO_ROLE selects the behaviour. `restart: "no"` keeps a crashed
+# service down so the platform has to detect and remediate it (restart manually: docker compose start <svc>).
+x-demo-service: &demo-service
+  build:
+    context: ./backend
+    dockerfile: docker/demo.Dockerfile
+  image: agentops/demo-service:local
+  restart: "no"
+  stop_grace_period: 10s
+  networks: [agentops]
+  deploy:
+    resources:
+      limits: { cpus: "1.0", memory: 256M }
+
+x-demo-env: &demo-env
+  <<: *backend-env
+  TRUSTED_PROXY_HOPS: "1"
+  USER_SERVICE_URL: http://user-service:9001
+  INVENTORY_SERVICE_URL: http://inventory-service:9004
+  PAYMENT_SERVICE_URL: http://payment-service:9003
+  # Wrong port on the real database host: the db_failure fault yields genuine "connection refused" errors.
+  DB_FAILURE_URL: postgresql+asyncpg://${POSTGRES_USER:-agentops}:unreachable@postgres:5433/${POSTGRES_DB:-agentops}
+
+# LLM settings shared by the agent and RAG services. `mock` is deterministic and fully offline; use
+# `openai_compatible` for OpenAI, LM Studio (http://host.docker.internal:1234/v1), Ollama, vLLM, ...
+x-ai-env: &ai-env
+  <<: *backend-env
+  LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+  LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+  LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0}
+  LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
+  LLM_STRUCTURED_METHOD: ${LLM_STRUCTURED_METHOD:-function_calling}
+
+services:
+  # ---------------------------------------------------------------------------------------------
+  # Infrastructure
+  # ---------------------------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-agentops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentops}
+      POSTGRES_DB: ${POSTGRES_DB:-agentops}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+    networks: [agentops]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redis-data:/data
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 320M }
+    networks: [agentops]
+
+  kafka:
+    image: apache/kafka:3.9.1
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:19092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    ports:
+      - "${KAFKA_EXTERNAL_PORT:-19092}:19092"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1G }
+    networks: [agentops]
+
+  kafka-init:
+    image: apache/kafka:3.9.1
+    depends_on:
+      kafka: { condition: service_healthy }
+    entrypoint: ["/bin/bash", "/scripts/create-topics.sh"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    volumes:
+      - ./deploy/kafka/create-topics.sh:/scripts/create-topics.sh:ro
+    restart: "no"
+    networks: [agentops]
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.5
+    restart: unless-stopped
+    volumes:
+      - qdrant-data:/qdrant/storage
+    healthcheck:
+      # The image ships bash but no curl/wget.
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    ports:
+      - "${QDRANT_PORT:-6333}:6333"
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1G }
+    networks: [agentops]
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512M }
+    networks: [agentops]
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    restart: unless-stopped
+    depends_on: [prometheus]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-agentops}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "${GRAFANA_PORT:-3001}:3000"
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+    networks: [agentops]
+
+  # ---------------------------------------------------------------------------------------------
+  # Platform
+  # ---------------------------------------------------------------------------------------------
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: docker/migrate.Dockerfile
+    image: agentops/migrate:local
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-agentops}:${POSTGRES_PASSWORD:-agentops}@postgres:5432/${POSTGRES_DB:-agentops}
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+    networks: [agentops]
+
+  auth-service:
+    <<: *backend-service
+    build:
+      context: ./backend
+      dockerfile: docker/auth.Dockerfile
+    image: agentops/auth-service:local
+    environment:
+      <<: *backend-env
+      SERVICE_NAME: auth-service
+      TRUSTED_PROXY_HOPS: "1"
+      BOOTSTRAP_CONFIG_FILE: /config/bootstrap.json
+      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-Admin!Pass2026}
+      DEMO_ENGINEER_PASSWORD: ${DEMO_ENGINEER_PASSWORD:-Engineer!Pass2026}
+      DEMO_VIEWER_PASSWORD: ${DEMO_VIEWER_PASSWORD:-Viewer!Pass2026}
+      INCIDENT_SERVICE_CLIENT_SECRET: ${INCIDENT_SERVICE_CLIENT_SECRET:-dev-incident-service-secret}
+      AGENT_SERVICE_CLIENT_SECRET: ${AGENT_SERVICE_CLIENT_SECRET:-dev-agent-service-secret}
+      RAG_SERVICE_CLIENT_SECRET: ${RAG_SERVICE_CLIENT_SECRET:-dev-rag-service-secret}
+      MCP_SERVER_CLIENT_SECRET: ${MCP_SERVER_CLIENT_SECRET:-dev-mcp-server-secret}
+    volumes:
+      - ./deploy/bootstrap/bootstrap.json:/config/bootstrap.json:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+    expose: ["8001"]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+  log-service:
+    <<: *backend-service
+    build:
+      context: ./backend
+      dockerfile: docker/logs.Dockerfile
+    image: agentops/log-service:local
+    environment:
+      <<: *backend-env
+      SERVICE_NAME: log-service
+      RETENTION_DAYS: ${LOG_RETENTION_DAYS:-7}
+    depends_on: *platform-deps
+    expose: ["8002"]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+  metrics-service:
+    <<: *backend-service
+    build:
+      context: ./backend
+      dockerfile: docker/metrics.Dockerfile
+    image: agentops/metrics-service:local
+    environment:
+      <<: *backend-env
+      SERVICE_NAME: metrics-service
+      PROMETHEUS_URL: http://prometheus:9090
+      COLLECT_INTERVAL_SECONDS: ${METRICS_COLLECT_INTERVAL_SECONDS:-15}
+    depends_on:
+      <<: *platform-deps
+      prometheus: { condition: service_started }
+    expose: ["8003"]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+  incident-service:
+    <<: *backend-service
+    build:
+      context: ./backend
+      dockerfile: docker/incidents.Dockerfile
+    image: agentops/incident-service:local
+    environment:
+      <<: *backend-env
+      SERVICE_NAME: incident-service
+      METRICS_SERVICE_URL: http://metrics-service:8003
+      SERVICE_CLIENT_ID: incident-service
+      SERVICE_CLIENT_SECRET: ${INCIDENT_SERVICE_CLIENT_SECRET:-dev-incident-service-secret}
+      CORRELATION_WINDOW_SECONDS: ${INCIDENT_CORRELATION_WINDOW_SECONDS:-600}
+      APPROVAL_TTL_SECONDS: ${APPROVAL_TTL_SECONDS:-1800}
+    depends_on: *platform-deps
+    expose: ["8004"]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+  rag-service:
+    <<: *backend-service
+    build:
+      context: ./backend
+      dockerfile: docker/rag.Dockerfile
+    image: agentops/rag-service:local
+    environment:
+      <<: *ai-env
+      SERVICE_NAME: rag-service
+      SERVICE_CLIENT_ID: rag-service
+      SERVICE_CLIENT_SECRET: ${RAG_SERVICE_CLIENT_SECRET:-dev-rag-service-secret}
+      QDRANT_URL: http://qdrant:6333
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-hash}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-https://api.openai.com/v1}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-384}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+    depends_on:
+      <<: *platform-deps
+      qdrant: { condition: service_healthy }
+    expose: ["8006"]
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+
+  agent-service:
+    <<: *backend-service
+    build:
+      context: ./backend
+      dockerfile: docker/agent.Dockerfile
+    image: agentops/agent-service:local
+    environment:
+      <<: *ai-env
+      SERVICE_NAME: agent-service
+      SERVICE_CLIENT_ID: agent-service
+      SERVICE_CLIENT_SECRET: ${AGENT_SERVICE_CLIENT_SECRET:-dev-agent-service-secret}
+      AUTO_INVESTIGATE: ${AGENT_AUTO_INVESTIGATE:-true}
+      AUTO_INVESTIGATE_MIN_SEVERITY: ${AGENT_AUTO_INVESTIGATE_MIN_SEVERITY:-medium}
+      REQUEST_APPROVALS: ${AGENT_REQUEST_APPROVALS:-true}
+      VERIFY_TIMEOUT_SECONDS: ${AGENT_VERIFY_TIMEOUT_SECONDS:-180}
+      MAX_ITERATIONS: ${AGENT_MAX_ITERATIONS:-3}
+      CONFIDENCE_THRESHOLD: ${AGENT_CONFIDENCE_THRESHOLD:-0.6}
+      RUN_TIMEOUT_SECONDS: ${AGENT_RUN_TIMEOUT_SECONDS:-300}
+      REMEDIATION_ALLOWLIST: user-service,order-service,payment-service,inventory-service
+    depends_on:
+      <<: *platform-deps
+      auth-service: { condition: service_healthy }
+      incident-service: { condition: service_started }
+      mcp-server: { condition: service_started }
+    expose: ["8005"]
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+
+  notification-service:
+    <<: *backend-service
+    build:
+      context: ./backend
+      dockerfile: docker/notifications.Dockerfile
+    image: agentops/notification-service:local
+    environment:
+      <<: *backend-env
+      SERVICE_NAME: notification-service
+      DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:3000}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-agentops@localhost}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      WEBHOOK_ALLOWED_PRIVATE_HOSTS: ${WEBHOOK_ALLOWED_PRIVATE_HOSTS:-}
+      # Secrets referenced by name from channel configs (never stored in the database).
+      NOTIFY_WEBHOOK_SECRET: ${NOTIFY_WEBHOOK_SECRET:-}
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+    depends_on: *platform-deps
+    expose: ["8008"]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+  # MCP server: the only component with (indirect) container access. It talks to Docker through a socket
+  # proxy on a private network that no other service joins; the proxy allows container listing, logs and
+  # restarts only (no create, exec, image or volume operations).
+  mcp-server:
+    <<: *backend-service
+    build:
+      context: ./backend
+      dockerfile: docker/mcp.Dockerfile
+    image: agentops/mcp-server:local
+    environment:
+      <<: *backend-env
+      SERVICE_NAME: mcp-server
+      SERVICE_CLIENT_ID: mcp-server
+      SERVICE_CLIENT_SECRET: ${MCP_SERVER_CLIENT_SECRET:-dev-mcp-server-secret}
+      RUNTIME: docker
+      DOCKER_URL: http://docker-socket-proxy:2375
+      COMPOSE_PROJECT: agentops
+      REMEDIATION_ALLOWLIST: user-service,order-service,payment-service,inventory-service
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITHUB_REPOSITORIES: ${GITHUB_REPOSITORIES:-}
+    depends_on:
+      <<: *platform-deps
+      auth-service: { condition: service_healthy }
+      docker-socket-proxy: { condition: service_started }
+    networks: [agentops, runtime]
+    expose: ["8007"]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+  docker-socket-proxy:
+    image: lscr.io/linuxserver/socket-proxy:latest
+    restart: unless-stopped
+    environment:
+      CONTAINERS: "1"      # GET /containers/* (list, inspect, logs)
+      ALLOW_RESTARTS: "1"  # POST /containers/{id}/(stop|restart|kill); works with POST=0 in this image
+      POST: "0"            # every other write endpoint stays blocked
+      LOG_LEVEL: info
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    read_only: true
+    tmpfs:
+      - /run
+    networks: [runtime]
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 64M }
+
+  # ---------------------------------------------------------------------------------------------
+  # Demo environment
+  # ---------------------------------------------------------------------------------------------
+  user-service:
+    <<: *demo-service
+    environment:
+      <<: *demo-env
+      SERVICE_NAME: user-service
+      DEMO_ROLE: user
+      PORT: "9001"
+    depends_on: *platform-deps
+
+  payment-service:
+    <<: *demo-service
+    environment:
+      <<: *demo-env
+      SERVICE_NAME: payment-service
+      DEMO_ROLE: payment
+      PORT: "9003"
+    depends_on: *platform-deps
+
+  inventory-service:
+    <<: *demo-service
+    environment:
+      <<: *demo-env
+      SERVICE_NAME: inventory-service
+      DEMO_ROLE: inventory
+      PORT: "9004"
+    depends_on: *platform-deps
+
+  order-service:
+    <<: *demo-service
+    environment:
+      <<: *demo-env
+      SERVICE_NAME: order-service
+      DEMO_ROLE: order
+      PORT: "9002"
+    depends_on:
+      <<: *platform-deps
+      user-service: { condition: service_healthy }
+      payment-service: { condition: service_healthy }
+      inventory-service: { condition: service_healthy }
+
+  traffic-generator:
+    <<: *demo-service
+    restart: unless-stopped
+    command: ["python", "-m", "agentops.demo.traffic"]
+    healthcheck:
+      disable: true
+    environment:
+      TRAFFIC_REQUESTS_PER_SECOND: ${TRAFFIC_REQUESTS_PER_SECOND:-3}
+    depends_on:
+      order-service: { condition: service_healthy }
+
+  api-gateway:
+    <<: *backend-service
+    build:
+      context: ./backend
+      dockerfile: docker/gateway.Dockerfile
+    image: agentops/api-gateway:local
+    environment:
+      <<: *backend-env
+      SERVICE_NAME: api-gateway
+      TRUSTED_PROXY_HOPS: "0"
+    depends_on:
+      auth-service: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    ports:
+      - "${GATEWAY_PORT:-8000}:8000"
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+networks:
+  agentops:
+    name: agentops
+  runtime:
+    name: agentops-runtime
+    internal: true
+
+volumes:
+  postgres-data:
+  redis-data:
+  kafka-data:
+  qdrant-data:
+  prometheus-data:
+  grafana-data:

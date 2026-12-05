@@ -1,0 +1,30 @@
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic import Field
+
+from agentops.common.config import BaseServiceSettings
+
+
+class IncidentSettings(BaseServiceSettings):
+    service_name: str = "incident-service"
+    detector_consumer_group: str = "incident-service.detector"
+
+    #: Signals for a service (or a direct dependency/dependent) attach to an active incident whose last
+    #: signal is more recent than this window.
+    correlation_window_seconds: int = Field(default=600, ge=30, le=24 * 3600)
+    max_evidence_per_incident: int = Field(default=100, ge=1, le=10_000)
+    rules_cache_seconds: float = Field(default=15.0, ge=0)
+
+    #: How long an approval request stays decidable / executable before it expires.
+    approval_ttl_seconds: int = Field(default=1800, ge=60, le=24 * 3600)
+    approval_sweep_interval_seconds: float = Field(default=30.0, ge=1, le=3600)
+
+    metrics_service_url: str = "http://metrics-service:8003"
+    topology_cache_seconds: float = Field(default=60.0, ge=0)
+
+
+@lru_cache
+def get_settings() -> IncidentSettings:
+    return IncidentSettings()

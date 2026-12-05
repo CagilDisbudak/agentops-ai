@@ -1,0 +1,102 @@
+# AgentOps developer commands. Run `make help` for the list.
+SHELL := /bin/bash
+BACKEND := backend
+UV := uv --directory $(BACKEND)
+COMPOSE := docker compose
+
+.DEFAULT_GOAL := help
+
+.PHONY: help
+help: ## Show available targets
+	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+# --- Backend --------------------------------------------------------------------------------------
+.PHONY: install lint format typecheck test test-integration coverage check
+install: ## Install backend dependencies with every service extra (uv)
+	$(UV) sync --all-extras
+
+lint: ## Lint backend (ruff)
+	$(UV) run ruff check src tests
+	$(UV) run ruff format --check src tests
+
+format: ## Auto-format backend
+	$(UV) run ruff format src tests
+	$(UV) run ruff check --fix src tests
+
+typecheck: ## Static type check (mypy --strict)
+	$(UV) run mypy
+
+test: ## Run the fast test suite (SQLite, fakeredis, in-memory bus)
+	$(UV) run pytest
+
+test-integration: ## Run tests against real PostgreSQL/Redis (set TEST_DATABASE_URL, TEST_REDIS_URL)
+	@test -n "$$TEST_DATABASE_URL" || (echo "TEST_DATABASE_URL is required" && exit 1)
+	$(UV) run pytest
+
+coverage: ## Run tests with coverage report
+	$(UV) run pytest --cov --cov-report=term-missing --cov-report=xml
+
+check: lint typecheck test ## Lint, type-check and test
+
+# --- Database -------------------------------------------------------------------------------------
+.PHONY: migrate revision
+migrate: ## Apply migrations (uses DATABASE_URL)
+	$(UV) run alembic upgrade head
+
+revision: ## Create a migration: make revision m="message"
+	$(UV) run alembic revision --autogenerate -m "$(m)"
+
+# --- Local services without Docker ---------------------------------------------------------------
+.PHONY: run-auth run-gateway run-logs run-metrics run-incidents run-agent run-rag run-mcp run-mcp-stdio run-notifications run-demo
+run-auth: ## Run the auth service locally on :8001
+	$(UV) run python -m agentops.auth
+
+run-gateway: ## Run the API gateway locally on :8000
+	$(UV) run python -m agentops.gateway
+
+run-logs: ## Run the log collection service locally on :8002
+	$(UV) run python -m agentops.logs
+
+run-metrics: ## Run the metrics collection service locally on :8003
+	$(UV) run python -m agentops.metrics
+
+run-incidents: ## Run the incident management service locally on :8004
+	$(UV) run python -m agentops.incidents
+
+run-agent: ## Run the AI agent service on :8005 (needs SERVICE_CLIENT_ID/SECRET of the agent-service client)
+	$(UV) run python -m agentops.agent
+
+run-rag: ## Run the RAG service on :8006 (needs Qdrant: QDRANT_URL=http://localhost:6333)
+	$(UV) run python -m agentops.rag
+
+run-mcp: ## Run the MCP server (Streamable HTTP) on :8007
+	$(UV) run python -m agentops.mcp
+
+run-mcp-stdio: ## Run the MCP server over stdio (SERVICE_CLIENT_ID/SECRET of a service client)
+	$(UV) run python -m agentops.mcp --stdio
+
+run-notifications: ## Run the notification service on :8008
+	$(UV) run python -m agentops.notifications
+
+run-demo: ## Run one demo service: make run-demo role=order port=9002
+	DEMO_ROLE=$(role) SERVICE_NAME=$(role)-service PORT=$(port) $(UV) run python -m agentops.demo
+
+# --- Docker Compose --------------------------------------------------------------------------------
+.PHONY: up up-infra down logs ps clean
+up: ## Build and start the full stack
+	$(COMPOSE) up --build -d
+
+up-infra: ## Start only infrastructure (Postgres, Redis, Kafka, Qdrant, Prometheus, Grafana)
+	$(COMPOSE) up -d postgres redis kafka kafka-init qdrant prometheus grafana
+
+down: ## Stop the stack
+	$(COMPOSE) down
+
+logs: ## Follow logs (make logs s=auth-service)
+	$(COMPOSE) logs -f $(s)
+
+ps: ## Show service status
+	$(COMPOSE) ps
+
+clean: ## Stop the stack and delete volumes
+	$(COMPOSE) down -v --remove-orphans
