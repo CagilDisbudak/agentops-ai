@@ -16,15 +16,21 @@ import { Card, Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { formatTime } from "@/lib/format";
 
-const axis = { stroke: "#5b6b86", fontSize: 11, tickLine: false, axisLine: false } as const;
+const axis = { stroke: "#7c879b", fontSize: 12, tickLine: false, axisLine: false } as const;
 const tooltip = {
-  contentStyle: { background: "#0d1422", border: "1px solid #22304a", borderRadius: 8, fontSize: 12 },
-  labelStyle: { color: "#8b97ad" },
+  contentStyle: {
+    background: "var(--color-surface-1)",
+    border: "1px solid var(--color-border)",
+    borderRadius: 10,
+    fontSize: 12,
+    color: "var(--color-fg)",
+  },
+  labelStyle: { color: "var(--color-muted)" },
 } as const;
-export const palette = ["#38bdf8", "#a78bfa", "#34d399", "#fbbf24", "#f87171", "#f472b6", "#60a5fa"];
+export const palette = ["#0ea5e9", "#8b5cf6", "#10b981", "#f59e0b", "#ef4444", "#ec4899", "#3b82f6"];
 
 export function KpiCard({ label, value, hint, tone, icon, loading }: {
-  label: string;
+  label: ReactNode;
   value: ReactNode;
   hint?: ReactNode;
   tone?: "ok" | "warn" | "bad";
@@ -32,9 +38,9 @@ export function KpiCard({ label, value, hint, tone, icon, loading }: {
   loading?: boolean;
 }) {
   return (
-    <Card className="p-4">
-      <div className="flex items-center justify-between text-xs text-muted">
-        <span>{label}</span>
+    <Card className="p-5">
+      <div className="flex items-center justify-between text-sm text-muted">
+        <span className="flex items-center gap-1">{label}</span>
         {icon}
       </div>
       {loading ? (
@@ -42,7 +48,7 @@ export function KpiCard({ label, value, hint, tone, icon, loading }: {
       ) : (
         <div
           className={cn(
-            "mt-2 text-2xl font-semibold tabular-nums",
+            "mt-2 text-3xl font-semibold tabular-nums",
             tone === "ok" && "text-ok",
             tone === "warn" && "text-warn",
             tone === "bad" && "text-bad",
@@ -51,7 +57,7 @@ export function KpiCard({ label, value, hint, tone, icon, loading }: {
           {value}
         </div>
       )}
-      {hint && <div className="mt-1 text-[11px] text-muted">{hint}</div>}
+      {hint && <div className="mt-1 text-xs text-muted">{hint}</div>}
     </Card>
   );
 }
@@ -89,7 +95,7 @@ export function TimeSeriesChart({ series, height = 220, format = (v: number) => 
             </linearGradient>
           ))}
         </defs>
-        <CartesianGrid stroke="#1b2740" vertical={false} />
+        <CartesianGrid stroke="var(--color-border)" vertical={false} />
         <XAxis dataKey="t" tickFormatter={(t: string) => formatTime(t).slice(0, 5)} {...axis} minTickGap={32} />
         <YAxis {...axis} tickFormatter={(v: number) => format(v)} width={56} />
         <Tooltip {...tooltip} labelFormatter={(t) => formatTime(String(t))} formatter={(v) => format(Number(v))} />
@@ -122,7 +128,7 @@ export function StackedBars({ data, keys, xKey, height = 220 }: {
   return (
     <ResponsiveContainer width="100%" height={height}>
       <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
-        <CartesianGrid stroke="#1b2740" vertical={false} />
+        <CartesianGrid stroke="var(--color-border)" vertical={false} />
         <XAxis dataKey={xKey} {...axis} minTickGap={24} />
         <YAxis {...axis} width={56} />
         <Tooltip {...tooltip} cursor={{ fill: "#131c2e" }} />

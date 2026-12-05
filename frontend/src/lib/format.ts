@@ -1,26 +1,42 @@
 // Formatting helpers. Every function accepts null/undefined and renders "–" for missing values.
+// The language follows the UI language (set by the I18nProvider).
 
 const DASH = "–";
+let language: "en" | "tr" = "en";
+const LOCALES = { en: "en-GB", tr: "tr-TR" } as const;
+const WORDS = {
+  en: { now: "just now", ago: "{n} ago", in: "in {n}", soon: "now", m: "m", h: "h", d: "d", s: "s" },
+  tr: { now: "az önce", ago: "{n} önce", in: "{n} içinde", soon: "şimdi", m: " dk", h: " sa", d: " gün", s: " sn" },
+} as const;
+
+export function setFormatLanguage(next: "en" | "tr"): void {
+  language = next;
+}
+
+function words() {
+  return WORDS[language];
+}
 
 export function formatDuration(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || Number.isNaN(seconds)) return DASH;
   if (seconds < 1) return `${Math.round(seconds * 1000)} ms`;
-  if (seconds < 60) return `${seconds.toFixed(seconds < 10 ? 1 : 0)} s`;
+  const w = words();
+  if (seconds < 60) return `${seconds.toFixed(seconds < 10 ? 1 : 0)} ${w.s}`;
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ${Math.round(seconds % 60)}s`;
+  if (minutes < 60) return `${minutes}${w.m} ${Math.round(seconds % 60)}${w.s}`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours}h ${minutes % 60}m`;
-  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+  if (hours < 48) return `${hours}${w.h} ${minutes % 60}${w.m}`;
+  return `${Math.floor(hours / 24)}${w.d} ${hours % 24}${w.h}`;
 }
 
 export function formatNumber(value: number | null | undefined, digits = 0): string {
   if (value === null || value === undefined || Number.isNaN(value)) return DASH;
-  return value.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+  return value.toLocaleString(LOCALES[language], { maximumFractionDigits: digits, minimumFractionDigits: 0 });
 }
 
 export function formatCompact(value: number | null | undefined): string {
   if (value === null || value === undefined) return DASH;
-  return Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(value);
+  return Intl.NumberFormat(LOCALES[language], { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
 export function formatPercent(ratio: number | null | undefined, digits = 1): string {
@@ -42,21 +58,26 @@ export function formatBytes(bytes: number | null | undefined): string {
 
 export function formatTime(iso: string | null | undefined): string {
   if (!iso) return DASH;
-  return new Date(iso).toLocaleTimeString("en-GB", { hour12: false });
+  return new Date(iso).toLocaleTimeString(LOCALES[language], { hour12: false });
 }
 
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return DASH;
-  return new Date(iso).toLocaleString("en-GB", { hour12: false, dateStyle: "medium", timeStyle: "medium" });
+  return new Date(iso).toLocaleString(LOCALES[language], { hour12: false, dateStyle: "medium", timeStyle: "short" });
 }
 
 export function timeAgo(iso: string | null | undefined, now: number = Date.now()): string {
   if (!iso) return DASH;
   const seconds = Math.max(0, (now - new Date(iso).getTime()) / 1000);
-  if (seconds < 45) return "just now";
-  if (seconds < 3600) return `${Math.round(seconds / 60)}m ago`;
-  if (seconds < 86_400) return `${Math.round(seconds / 3600)}h ago`;
-  return `${Math.round(seconds / 86_400)}d ago`;
+  const w = words();
+  if (seconds < 45) return w.now;
+  const n =
+    seconds < 3600
+      ? `${Math.round(seconds / 60)}${w.m}`
+      : seconds < 86_400
+        ? `${Math.round(seconds / 3600)}${w.h}`
+        : `${Math.round(seconds / 86_400)}${w.d}`;
+  return w.ago.replace("{n}", n);
 }
 
 export function humanize(identifier: string): string {
@@ -66,8 +87,9 @@ export function humanize(identifier: string): string {
 export function timeUntil(iso: string | null | undefined, now: number = Date.now()): string {
   if (!iso) return DASH;
   const seconds = (new Date(iso).getTime() - now) / 1000;
-  if (seconds <= 0) return "now";
-  if (seconds < 90) return `in ${Math.round(seconds)}s`;
-  if (seconds < 5400) return `in ${Math.round(seconds / 60)}m`;
-  return `in ${Math.round(seconds / 3600)}h`;
+  const w = words();
+  if (seconds <= 0) return w.soon;
+  const n =
+    seconds < 90 ? `${Math.round(seconds)}${w.s}` : seconds < 5400 ? `${Math.round(seconds / 60)}${w.m}` : `${Math.round(seconds / 3600)}${w.h}`;
+  return w.in.replace("{n}", n);
 }

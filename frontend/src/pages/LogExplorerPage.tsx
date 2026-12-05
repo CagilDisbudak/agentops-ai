@@ -9,6 +9,7 @@ import { Badge, Button, Card, EmptyState, ErrorState, Input, PageHeader, Select,
 import { useChannel } from "@/hooks/useLive";
 import { cn } from "@/lib/cn";
 import { formatDateTime, formatTime } from "@/lib/format";
+import { useT } from "@/i18n";
 
 const LEVELS: LogLevel[] = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"];
 const LIVE_BUFFER = 500;
@@ -72,6 +73,7 @@ function LogRow({ entry }: { entry: LogEntry }) {
 }
 
 export default function LogExplorerPage() {
+  const t = useT();
   const [draft, setDraft] = useState<Filters>({ q: "", service: "", levels: [] });
   const [filters, setFilters] = useState<Filters>(draft);
   const [live, setLive] = useState(true);
@@ -109,11 +111,11 @@ export default function LogExplorerPage() {
   return (
     <>
       <PageHeader
-        title="Live log explorer"
-        description="Structured logs from every service, searchable, with new lines streamed as they are ingested."
+        title={t("logs.title")}
+        description={t("logs.description")}
         actions={
           <Button variant={live ? "success" : "secondary"} icon={live ? <Pause className="size-4" /> : <Play className="size-4" />} onClick={() => setLive((v) => !v)}>
-            {live ? "Live tail on" : "Live tail paused"}
+            {live ? t("logs.live.on") : t("logs.live.off")}
           </Button>
         }
       />
@@ -121,13 +123,13 @@ export default function LogExplorerPage() {
         <form onSubmit={apply} className="flex flex-wrap items-center gap-2 border-b border-border p-4">
           <div className="relative min-w-60 flex-1">
             <Search className="absolute left-3 top-2.5 size-4 text-muted" aria-hidden />
-            <Input aria-label="Search messages" placeholder="Search message or exception type" className="pl-9" value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} />
+            <Input aria-label={t("logs.search")} placeholder={t("logs.search.placeholder")} className="pl-9" value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} />
           </div>
-          <Select aria-label="Service" className="w-48" value={draft.service} onChange={(e) => setDraft({ ...draft, service: e.target.value })}>
-            <option value="">All services</option>
+          <Select aria-label={t("incidents.service")} className="w-48" value={draft.service} onChange={(e) => setDraft({ ...draft, service: e.target.value })}>
+            <option value="">{t("logs.allServices")}</option>
             {serviceList.data?.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
           </Select>
-          <div className="flex flex-wrap gap-1" role="group" aria-label="Levels">
+          <div className="flex flex-wrap gap-1" role="group" aria-label={t("logs.levels")}>
             {LEVELS.map((level) => {
               const on = draft.levels.includes(level);
               return (
@@ -143,19 +145,19 @@ export default function LogExplorerPage() {
               );
             })}
           </div>
-          <Button type="submit" variant="primary">Apply</Button>
+          <Button type="submit" variant="primary">{t("common.apply")}</Button>
         </form>
         {results.isPending ? (
-          <Spinner label="Searching logs" />
+          <Spinner label={t("logs.searching")} />
         ) : results.error ? (
           <ErrorState error={results.error} onRetry={() => results.refetch()} />
         ) : rows.length === 0 ? (
-          <EmptyState title="No log lines match" description="Widen the filters or wait for new lines while live tail is on." />
+          <EmptyState title={t("logs.empty")} description={t("logs.emptyHint")} />
         ) : (
           <>
             <Table>
               <thead>
-                <tr><Th /><Th>Time</Th><Th>Level</Th><Th>Service</Th><Th>Message</Th></tr>
+                <tr><Th /><Th>{t("common.time")}</Th><Th>{t("logs.col.level")}</Th><Th>{t("incidents.service")}</Th><Th>{t("logs.col.message")}</Th></tr>
               </thead>
               <tbody>
                 {rows.map((entry) => <LogRow key={entry.id} entry={entry} />)}

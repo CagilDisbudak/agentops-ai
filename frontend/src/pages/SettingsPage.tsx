@@ -27,7 +27,9 @@ import {
   Toggle,
 } from "@/components/ui";
 import { formatDateTime, humanize, timeAgo } from "@/lib/format";
+import { SEVERITY_KEYS } from "@/lib/narrative";
 import { P } from "@/lib/permissions";
+import { useT } from "@/i18n";
 
 type Tab = "ai" | "rules" | "channels" | "users";
 const SEVERITIES: Severity[] = ["low", "medium", "high", "critical"];
@@ -46,6 +48,7 @@ const PRESETS: { label: string; base_url: string; model: string; structured_meth
 const OPENAI_DEFAULT = { base_url: "https://api.openai.com/v1", model: "gpt-4o-mini" };
 
 function ProviderDialog({ current, onClose }: { current: AgentSettings; onClose: () => void }) {
+  const t = useT();
   const queryClient = useQueryClient();
   const [provider, setProvider] = useState<ProviderUpdate["provider"]>(current.provider === "mock" ? "mock" : "openai_compatible");
   const [baseUrl, setBaseUrl] = useState(current.provider === "mock" ? OPENAI_DEFAULT.base_url : (current.base_url ?? ""));
@@ -76,34 +79,33 @@ function ProviderDialog({ current, onClose }: { current: AgentSettings; onClose:
       open
       wide
       onClose={onClose}
-      title="Change the LLM provider"
+      title={t("ai.dialog.title")}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button>
           <Button icon={<Plug className="size-3.5" />} disabled={incomplete} loading={check.isPending} onClick={() => check.mutate()}>
-            Test before saving
+            {t("ai.dialog.test")}
           </Button>
-          <Button variant="primary" disabled={incomplete} loading={save.isPending} onClick={() => save.mutate()}>Save and apply</Button>
+          <Button variant="primary" disabled={incomplete} loading={save.isPending} onClick={() => save.mutate()}>{t("ai.dialog.save")}</Button>
         </>
       }
     >
       <p className="mb-4 text-xs text-muted">
-        Applies to every following LLM call without a restart and is stored for all agent replicas. The API key is
-        encrypted at rest and never shown again.
+        {t("ai.dialog.intro")}
       </p>
       <div className="grid gap-4 md:grid-cols-2">
-        <Field label="Provider">
+        <Field label={t("ai.provider")}>
           {(id) => (
             <Select id={id} value={provider} onChange={(e) => setProvider(e.target.value as ProviderUpdate["provider"])}>
-              <option value="mock">Deterministic mock (offline)</option>
-              <option value="openai_compatible">OpenAI-compatible API</option>
+              <option value="mock">{t("ai.provider.mock")}</option>
+              <option value="openai_compatible">{t("ai.provider.openai")}</option>
             </Select>
           )}
         </Field>
         {provider === "openai_compatible" && (
           <>
             <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-muted">Presets</span>
+              <span className="text-sm font-medium text-fg">{t("ai.presets")}</span>
               <div className="flex flex-wrap gap-2">
                 {PRESETS.map((p) => (
                   <Button
@@ -121,17 +123,17 @@ function ProviderDialog({ current, onClose }: { current: AgentSettings; onClose:
                 ))}
               </div>
             </div>
-            <Field label="Base URL" hint={current.allowed_hosts?.length ? `Allowed hosts: ${current.allowed_hosts.join(", ")}` : "Link-local and cloud metadata addresses are refused"}>
+            <Field label={t("ai.baseUrl")} hint={current.allowed_hosts?.length ? t("ai.baseUrl.allowed", { hosts: current.allowed_hosts.join(", ") }) : t("ai.baseUrl.hint")}>
               {(id) => <Input id={id} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />}
             </Field>
-            <Field label="Model">{(id) => <Input id={id} value={model} onChange={(e) => setModel(e.target.value)} />}</Field>
-            <Field label="API key" hint={current.api_key_configured ? "Leave empty to keep the stored key (same server only)" : "Optional for local servers"}>
+            <Field label={t("ai.model")}>{(id) => <Input id={id} value={model} onChange={(e) => setModel(e.target.value)} />}</Field>
+            <Field label={t("ai.apiKey")} hint={current.api_key_configured ? t("ai.apiKey.keep") : t("ai.apiKey.optional")}>
               {(id) => (
                 <Input
                   id={id}
                   type="password"
                   autoComplete="off"
-                  placeholder={current.api_key_configured ? "•••••••• (stored)" : "sk-..."}
+                  placeholder={current.api_key_configured ? t("ai.apiKey.stored") : "sk-..."}
                   value={apiKey}
                   disabled={clearKey || current.can_store_api_key === false}
                   onChange={(e) => setApiKey(e.target.value)}
@@ -140,30 +142,30 @@ function ProviderDialog({ current, onClose }: { current: AgentSettings; onClose:
             </Field>
             {current.api_key_configured && (
               <div className="flex items-end pb-2">
-                <Toggle checked={clearKey} onChange={(v) => { setClearKey(v); if (v) setApiKey(""); }} label="Remove the stored key" />
+                <Toggle checked={clearKey} onChange={(v) => { setClearKey(v); if (v) setApiKey(""); }} label={t("ai.apiKey.remove")} />
               </div>
             )}
-            <Field label="Structured output">
+            <Field label={t("ai.structured")}>
               {(id) => (
                 <Select id={id} value={method} onChange={(e) => setMethod(e.target.value as StructuredMethod)}>
-                  <option value="function_calling">Function calling</option>
-                  <option value="json_schema">JSON schema</option>
-                  <option value="json_mode">JSON mode</option>
+                  <option value="function_calling">{t("ai.structured.function")}</option>
+                  <option value="json_schema">{t("ai.structured.schema")}</option>
+                  <option value="json_mode">{t("ai.structured.json")}</option>
                 </Select>
               )}
             </Field>
-            <Field label="Temperature" hint="0 gives the most repeatable analyses">
+            <Field label={t("ai.temperature")} hint={t("ai.temperature.hint")}>
               {(id) => <Input id={id} type="number" min={0} max={2} step={0.1} value={temperature} onChange={(e) => setTemperature(e.target.value)} />}
             </Field>
           </>
         )}
       </div>
       {current.can_store_api_key === false && provider === "openai_compatible" && (
-        <p className="mt-4 text-xs text-warn">SETTINGS_ENCRYPTION_KEY is not configured on the agent service, so an API key cannot be stored from here.</p>
+        <p className="mt-4 text-sm text-warn">{t("ai.noEncryption")}</p>
       )}
       {check.data && (
         <p className="mt-4 rounded-md border border-ok/30 bg-ok/10 px-3 py-2 text-xs text-ok">
-          Reachable: {String(check.data.provider ?? "")} / {String(check.data.model ?? "")} replied “{String(check.data.reply ?? "")}”.
+          {t("ai.reachable", { provider: String(check.data.provider ?? ""), model: String(check.data.model ?? ""), reply: String(check.data.reply ?? "") })}
         </p>
       )}
       <div className="mt-4 space-y-2">
@@ -175,6 +177,7 @@ function ProviderDialog({ current, onClose }: { current: AgentSettings; onClose:
 }
 
 function AiSettings() {
+  const t = useT();
   const { can } = useAuth();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
@@ -188,16 +191,16 @@ function AiSettings() {
   return (
     <Card>
       <CardHeader
-        title="LLM provider and agent limits"
-        description="The provider can be changed here at runtime; agent limits come from the agent service environment (AGENT_*)"
+        title={t("ai.title")}
+        description={t("ai.description")}
         actions={
           writable && (
             <div className="flex gap-2">
               <Button size="sm" icon={<Plug className="size-3.5" />} loading={test.isPending} onClick={() => test.mutate()}>
-                Test connection
+                {t("ai.test")}
               </Button>
               <Button size="sm" variant="primary" icon={<Pencil className="size-3.5" />} disabled={!settings.data} onClick={() => setEditing(true)}>
-                Change provider
+                {t("ai.change")}
               </Button>
             </div>
           )
@@ -206,7 +209,7 @@ function AiSettings() {
       <div className="space-y-4 p-5">
         {test.data && (
           <p className="rounded-md border border-ok/30 bg-ok/10 px-3 py-2 text-xs text-ok">
-            Connected: {String(test.data.provider ?? "")} / {String(test.data.model ?? "")} replied “{String(test.data.reply ?? "")}”.
+            {t("ai.connected", { provider: String(test.data.provider ?? ""), model: String(test.data.model ?? ""), reply: String(test.data.reply ?? "") })}
           </p>
         )}
         <InlineError error={test.error} />
@@ -217,31 +220,31 @@ function AiSettings() {
               {s.error && <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-xs text-warn">{s.error}</p>}
               <KeyValue
                 items={[
-                  ["Provider", <Badge key="p" tone={s.provider === "mock" ? "neutral" : "accent"}>{s.provider}</Badge>],
+                  [t("ai.provider"), <Badge key="p" tone={s.provider === "mock" ? "neutral" : "accent"}>{s.provider}</Badge>],
                   [
-                    "Configured by",
+                    t("ai.configuredBy"),
                     s.source === "dashboard" ? (
                       <span key="src" className="flex flex-wrap items-center gap-2">
-                        dashboard{s.updated_by ? ` · ${s.updated_by}` : ""}{s.updated_at ? ` · ${formatDateTime(s.updated_at)}` : ""}
+                        {t("ai.source.dashboard")}{s.updated_by ? ` · ${s.updated_by}` : ""}{s.updated_at ? ` · ${formatDateTime(s.updated_at)}` : ""}
                         {writable && (
                           <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} loading={reset.isPending} onClick={() => reset.mutate()}>
-                            Use environment settings
+                            {t("ai.useEnvironment")}
                           </Button>
                         )}
                       </span>
                     ) : (
-                      "environment (LLM_* variables)"
+                      t("ai.source.environment")
                     ),
                   ],
-                  ["Model", s.model],
-                  ["Base URL", s.base_url ?? "–"],
-                  ["API key", s.api_key_configured ? "configured (never shown)" : "not configured"],
-                  ["Structured output", s.structured_method],
-                  ["Automatic investigation", s.auto_investigate ? `on, from ${s.auto_investigate_min_severity} severity` : "off"],
-                  ["Loop limits", `${s.max_iterations} iterations · ${s.max_tool_calls_per_iteration} tool calls each · ${s.run_timeout_seconds}s timeout`],
-                  ["Confidence threshold", `${Math.round(s.confidence_threshold * 100)}%`],
-                  ["Context budget", `${s.max_context_tokens.toLocaleString()} tokens`],
-                  ["Remediation allowlist", s.remediation_allowlist.join(", ")],
+                  [t("ai.model"), s.model],
+                  [t("ai.baseUrl"), s.base_url ?? "–"],
+                  [t("ai.apiKey"), s.api_key_configured ? t("ai.apiKey.configured") : t("ai.apiKey.none")],
+                  [t("ai.structured"), s.structured_method],
+                  [t("ai.auto"), s.auto_investigate ? t("ai.auto.on", { severity: t(SEVERITY_KEYS[s.auto_investigate_min_severity]) }) : t("ai.auto.off")],
+                  [t("ai.limits"), t("ai.limits.value", { iterations: s.max_iterations, tools: s.max_tool_calls_per_iteration, timeout: s.run_timeout_seconds })],
+                  [t("ai.threshold"), `${Math.round(s.confidence_threshold * 100)}%`],
+                  [t("ai.context"), t("ai.context.value", { n: s.max_context_tokens.toLocaleString() })],
+                  [t("ai.allowlist"), s.remediation_allowlist.join(", ")],
                 ]}
               />
             </>
@@ -255,6 +258,7 @@ function AiSettings() {
 
 // -- detection rules --------------------------------------------------------------------------------
 function RuleRow({ rule, editable }: { rule: DetectionRule; editable: boolean }) {
+  const t = useT();
   const queryClient = useQueryClient();
   const [params, setParams] = useState<Record<string, string>>(
     Object.fromEntries(Object.entries(rule.params).map(([k, v]) => [k, String(v)])),
@@ -270,15 +274,15 @@ function RuleRow({ rule, editable }: { rule: DetectionRule; editable: boolean })
     <Card className="p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-medium">{rule.name}</p>
-          <p className="text-xs text-muted">{rule.description}</p>
+          <p className="text-[15px] font-medium">{rule.name}</p>
+          <p className="text-sm text-muted">{rule.description}</p>
           <p className="mt-1 font-mono text-[11px] text-muted">{rule.id} · {rule.kind}</p>
         </div>
         <div className="flex items-center gap-3">
-          <Select aria-label={`${rule.name} severity`} className="h-8 w-28 text-xs" disabled={!editable} value={rule.severity} onChange={(e) => update.mutate({ severity: e.target.value as Severity })}>
-            {SEVERITIES.map((s) => <option key={s} value={s}>{s}</option>)}
+          <Select aria-label={t("rules.severityLabel", { name: rule.name })} className="h-8 w-32 text-sm" disabled={!editable} value={rule.severity} onChange={(e) => update.mutate({ severity: e.target.value as Severity })}>
+            {SEVERITIES.map((s) => <option key={s} value={s}>{t(SEVERITY_KEYS[s])}</option>)}
           </Select>
-          <Toggle label={`${rule.name} enabled`} checked={rule.enabled} disabled={!editable || update.isPending} onChange={(enabled) => update.mutate({ enabled })} />
+          <Toggle label={t("rules.enabledLabel", { name: rule.name })} checked={rule.enabled} disabled={!editable || update.isPending} onChange={(enabled) => update.mutate({ enabled })} />
         </div>
       </div>
       <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -289,7 +293,7 @@ function RuleRow({ rule, editable }: { rule: DetectionRule; editable: boolean })
           </label>
         ))}
         <label className="flex flex-col gap-1 text-[11px] text-muted">
-          Cooldown (s)
+          {t("rules.cooldown")}
           <Input className="h-8 w-28 text-xs" type="number" min={10} disabled={!editable} value={cooldown} onChange={(e) => setCooldown(e.target.value)} />
         </label>
         {editable && dirty && (
@@ -304,7 +308,7 @@ function RuleRow({ rule, editable }: { rule: DetectionRule; editable: boolean })
               })
             }
           >
-            Save
+            {t("common.save")}
           </Button>
         )}
       </div>
@@ -314,12 +318,13 @@ function RuleRow({ rule, editable }: { rule: DetectionRule; editable: boolean })
 }
 
 function RulesSettings() {
+  const t = useT();
   const { can } = useAuth();
   const list = useQuery({ queryKey: keys.rules, queryFn: rules.list });
   const editable = can(P.settingsWrite);
   return (
     <div className="space-y-3">
-      {!editable && <p className="text-xs text-muted">Read-only: changing rules requires the settings:write permission.</p>}
+      {!editable && <p className="text-sm text-muted">{t("rules.readOnly")}</p>}
       <QueryView query={list} skeleton={<Skeleton className="h-64" />}>
         {(items) => <>{items.map((r) => <RuleRow key={`${r.id}-${JSON.stringify(r.params)}-${r.cooldown_seconds}`} rule={r} editable={editable} />)}</>}
       </QueryView>
@@ -329,6 +334,7 @@ function RulesSettings() {
 
 // -- notification channels --------------------------------------------------------------------------
 function ChannelDialog({ onClose }: { onClose: () => void }) {
+  const t = useT();
   const queryClient = useQueryClient();
   const [kind, setKind] = useState<ChannelKind>("webhook");
   const [name, setName] = useState("");
@@ -362,60 +368,60 @@ function ChannelDialog({ onClose }: { onClose: () => void }) {
       open
       wide
       onClose={onClose}
-      title="Add a notification channel"
+      title={t("channels.dialog.title")}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!name.trim()} loading={create.isPending} onClick={() => create.mutate()}>Create channel</Button>
+          <Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button>
+          <Button variant="primary" disabled={!name.trim()} loading={create.isPending} onClick={() => create.mutate()}>{t("channels.create")}</Button>
         </>
       }
     >
       <div className="grid gap-4 md:grid-cols-2">
-        <Field label="Type">
+        <Field label={t("channels.type")}>
           {(id) => (
             <Select id={id} value={kind} onChange={(e) => setKind(e.target.value as ChannelKind)}>
-              <option value="webhook">Webhook (HMAC-signed)</option>
+              <option value="webhook">{t("channels.webhook")}</option>
               <option value="slack">Slack</option>
-              <option value="email">Email</option>
+              <option value="email">{t("channels.email")}</option>
             </Select>
           )}
         </Field>
-        <Field label="Name">{(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
+        <Field label={t("channels.name")}>{(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
         {kind === "webhook" && (
           <>
-            <Field label="URL" hint="Must resolve to a public address unless allowlisted">
+            <Field label="URL" hint={t("channels.url.hint")}>
               {(id) => <Input id={id} placeholder="https://example.com/hooks/agentops" value={url} onChange={(e) => setUrl(e.target.value)} />}
             </Field>
-            <Field label="Signing secret environment variable" hint="The secret itself stays in the server environment">
+            <Field label={t("channels.secretEnv")} hint={t("channels.secretEnv.hint")}>
               {(id) => <Input id={id} value={secretEnv} onChange={(e) => setSecretEnv(e.target.value)} />}
             </Field>
           </>
         )}
         {kind === "slack" && (
-          <Field label="Webhook URL environment variable" hint="Holds the https://hooks.slack.com/... URL">
+          <Field label={t("channels.slackEnv")} hint={t("channels.slackEnv.hint")}>
             {(id) => <Input id={id} value={slackEnv} onChange={(e) => setSlackEnv(e.target.value)} />}
           </Field>
         )}
         {kind === "email" && (
-          <Field label="Recipients" hint="Comma-separated; SMTP is configured on the server">
+          <Field label={t("channels.recipients")} hint={t("channels.recipients.hint")}>
             {(id) => <Input id={id} placeholder="oncall@example.com" value={recipients} onChange={(e) => setRecipients(e.target.value)} />}
           </Field>
         )}
-        <Field label="Minimum severity">
+        <Field label={t("channels.minSeverity")}>
           {(id) => (
             <Select id={id} value={minSeverity} onChange={(e) => setMinSeverity(e.target.value as Severity)}>
-              {SEVERITIES.map((s) => <option key={s} value={s}>{s}</option>)}
+              {SEVERITIES.map((s) => <option key={s} value={s}>{t(SEVERITY_KEYS[s])}</option>)}
             </Select>
           )}
         </Field>
       </div>
       <fieldset className="mt-4">
-        <legend className="text-xs font-medium text-muted">Events (none selected = all)</legend>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {NOTIFICATION_TYPES.map((t) => (
-            <label key={t} className="flex items-center gap-1.5 text-xs">
-              <input type="checkbox" checked={events.includes(t)} onChange={(e) => setEvents(e.target.checked ? [...events, t] : events.filter((x) => x !== t))} />
-              {t}
+        <legend className="text-sm font-medium text-fg">{t("channels.events")}</legend>
+        <div className="mt-2 flex flex-wrap gap-3">
+          {NOTIFICATION_TYPES.map((type) => (
+            <label key={type} className="flex items-center gap-1.5 text-sm">
+              <input type="checkbox" checked={events.includes(type)} onChange={(e) => setEvents(e.target.checked ? [...events, type] : events.filter((x) => x !== type))} />
+              {type}
             </label>
           ))}
         </div>
@@ -426,6 +432,7 @@ function ChannelDialog({ onClose }: { onClose: () => void }) {
 }
 
 function ChannelCard({ channel }: { channel: Channel }) {
+  const t = useT();
   const queryClient = useQueryClient();
   const [showDeliveries, setShowDeliveries] = useState(false);
   const invalidate = () => queryClient.invalidateQueries({ queryKey: keys.channels });
@@ -440,22 +447,22 @@ function ChannelCard({ channel }: { channel: Channel }) {
           <p className="flex items-center gap-2 text-sm font-medium">{channel.name} <Badge tone="accent">{channel.kind}</Badge></p>
           <p className="mt-1 font-mono text-[11px] text-muted">{JSON.stringify(channel.config)}</p>
           <p className="mt-1 text-[11px] text-muted">
-            {channel.events.length ? channel.events.join(", ") : "all events"} · from {channel.min_severity} · by {channel.created_by}
+            {channel.events.length ? channel.events.join(", ") : t("channels.allEvents")} · {t("channels.from", { severity: t(SEVERITY_KEYS[channel.min_severity]) })} · {channel.created_by}
           </p>
           {channel.problems.map((p) => <p key={p} className="mt-1 text-xs text-warn">{p}</p>)}
         </div>
         <div className="flex items-center gap-2">
-          <Toggle label={`${channel.name} enabled`} checked={channel.enabled} onChange={(v) => toggle.mutate(v)} />
-          <Button size="sm" icon={<Send className="size-3.5" />} loading={test.isPending} onClick={() => test.mutate()}>Test</Button>
-          <Button size="sm" variant="ghost" onClick={() => setShowDeliveries((v) => !v)}>Deliveries</Button>
-          <Button size="sm" variant="ghost" aria-label={`Delete ${channel.name}`} loading={remove.isPending} onClick={() => remove.mutate()}>
+          <Toggle label={t("rules.enabledLabel", { name: channel.name })} checked={channel.enabled} onChange={(v) => toggle.mutate(v)} />
+          <Button size="sm" icon={<Send className="size-3.5" />} loading={test.isPending} onClick={() => test.mutate()}>{t("channels.test")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setShowDeliveries((v) => !v)}>{t("channels.deliveries")}</Button>
+          <Button size="sm" variant="ghost" aria-label={t("kb.deleteLabel", { title: channel.name })} loading={remove.isPending} onClick={() => remove.mutate()}>
             <Trash2 className="size-3.5 text-bad" />
           </Button>
         </div>
       </div>
       {test.data && (
         <p className={test.data.delivered ? "mt-3 text-xs text-ok" : "mt-3 text-xs text-bad"}>
-          {test.data.delivered ? `Test message delivered${test.data.status ? ` (HTTP ${test.data.status})` : ""}.` : `Test failed: ${test.data.error}`}
+          {test.data.delivered ? t("channels.test.ok", { status: test.data.status ? ` (HTTP ${test.data.status})` : "" }) : t("channels.test.failed", { error: test.data.error ?? "" })}
         </p>
       )}
       <InlineError error={test.error ?? toggle.error ?? remove.error} />
@@ -464,10 +471,10 @@ function ChannelCard({ channel }: { channel: Channel }) {
           <QueryView query={deliveries} skeleton={<Skeleton className="h-20" />}>
             {(rows) =>
               rows.length === 0 ? (
-                <p className="text-xs text-muted">No deliveries yet.</p>
+                <p className="text-sm text-muted">{t("channels.noDeliveries")}</p>
               ) : (
                 <Table>
-                  <thead><tr><Th>Created</Th><Th>Status</Th><Th>Attempts</Th><Th>Last error</Th></tr></thead>
+                  <thead><tr><Th>{t("incidents.col.created")}</Th><Th>{t("incidents.status")}</Th><Th>{t("channels.attempts")}</Th><Th>{t("channels.lastError")}</Th></tr></thead>
                   <tbody>
                     {rows.map((d) => (
                       <tr key={d.id}>
@@ -489,19 +496,20 @@ function ChannelCard({ channel }: { channel: Channel }) {
 }
 
 function ChannelSettings() {
+  const t = useT();
   const { can } = useAuth();
   const [adding, setAdding] = useState(false);
   const list = useQuery({ queryKey: keys.channels, queryFn: notifications.channels, enabled: can(P.settingsWrite) });
-  if (!can(P.settingsWrite)) return <EmptyState title="Requires the settings:write permission" description="Administrators manage notification channels." />;
+  if (!can(P.settingsWrite)) return <EmptyState title={t("common.adminOnly")} description={t("channels.adminOnly")} />;
   return (
     <div className="space-y-3">
       <div className="flex justify-between">
-        <p className="text-xs text-muted">In-app notifications are always on; channels deliver the same events externally.</p>
-        <Button size="sm" variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setAdding(true)}>Add channel</Button>
+        <p className="text-sm text-muted">{t("channels.intro")}</p>
+        <Button size="sm" variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setAdding(true)}>{t("channels.add")}</Button>
       </div>
       <QueryView query={list} skeleton={<Skeleton className="h-32" />}>
         {(rows) =>
-          rows.length === 0 ? <Card><EmptyState title="No channels configured" /></Card> : <>{rows.map((c) => <ChannelCard key={c.id} channel={c} />)}</>
+          rows.length === 0 ? <Card><EmptyState title={t("channels.empty")} /></Card> : <>{rows.map((c) => <ChannelCard key={c.id} channel={c} />)}</>
         }
       </QueryView>
       {adding && <ChannelDialog onClose={() => setAdding(false)} />}
@@ -511,6 +519,7 @@ function ChannelSettings() {
 
 // -- users ------------------------------------------------------------------------------------------
 function UserDialog({ onClose }: { onClose: () => void }) {
+  const t = useT();
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ email: "", full_name: "", password: "", role: "viewer" as Role });
   const create = useMutation({
@@ -524,21 +533,21 @@ function UserDialog({ onClose }: { onClose: () => void }) {
     <Dialog
       open
       onClose={onClose}
-      title="Create a user"
+      title={t("users.dialog.title")}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" loading={create.isPending} disabled={!form.email || !form.password} onClick={() => create.mutate()}>Create</Button>
+          <Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button>
+          <Button variant="primary" loading={create.isPending} disabled={!form.email || !form.password} onClick={() => create.mutate()}>{t("common.create")}</Button>
         </>
       }
     >
       <div className="space-y-4">
-        <Field label="Email">{(id) => <Input id={id} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />}</Field>
-        <Field label="Full name">{(id) => <Input id={id} value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />}</Field>
-        <Field label="Initial password" hint="10+ characters with three of: lowercase, uppercase, digit, symbol">
+        <Field label={t("login.email")}>{(id) => <Input id={id} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />}</Field>
+        <Field label={t("users.fullName")}>{(id) => <Input id={id} value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />}</Field>
+        <Field label={t("users.password")} hint={t("users.password.hint")}>
           {(id) => <Input id={id} type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />}
         </Field>
-        <Field label="Role">
+        <Field label={t("users.role")}>
           {(id) => (
             <Select id={id} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })}>
               <option value="viewer">viewer</option>
@@ -554,6 +563,7 @@ function UserDialog({ onClose }: { onClose: () => void }) {
 }
 
 function UserRow({ user, self }: { user: User; self: boolean }) {
+  const t = useT();
   const queryClient = useQueryClient();
   const update = useMutation({
     mutationFn: (body: Parameters<typeof users.update>[1]) => users.update(user.id, body),
@@ -562,35 +572,36 @@ function UserRow({ user, self }: { user: User; self: boolean }) {
   return (
     <tr>
       <Td>
-        <p className="text-sm">{user.full_name || user.email}</p>
-        <p className="text-[11px] text-muted">{user.email}</p>
+        <p className="text-[15px]">{user.full_name || user.email}</p>
+        <p className="text-xs text-muted">{user.email}</p>
         {update.error && <InlineError error={update.error} />}
       </Td>
       <Td>
-        <Select aria-label={`${user.email} role`} className="h-8 w-32 text-xs" value={user.role} disabled={self || update.isPending} onChange={(e) => update.mutate({ role: e.target.value as Role })}>
-          <option value="viewer">viewer</option>
-          <option value="engineer">engineer</option>
-          <option value="admin">admin</option>
+        <Select aria-label={t("users.roleLabel", { email: user.email })} className="h-8 w-36 text-sm" value={user.role} disabled={self || update.isPending} onChange={(e) => update.mutate({ role: e.target.value as Role })}>
+          <option value="viewer">{t("role.viewer")}</option>
+          <option value="engineer">{t("role.engineer")}</option>
+          <option value="admin">{t("role.admin")}</option>
         </Select>
       </Td>
-      <Td><Toggle label={`${user.email} active`} checked={user.is_active} disabled={self || update.isPending} onChange={(is_active) => update.mutate({ is_active })} /></Td>
-      <Td className="text-xs text-muted">{user.last_login_at ? formatDateTime(user.last_login_at) : "never"}</Td>
+      <Td><Toggle label={t("users.activeLabel", { email: user.email })} checked={user.is_active} disabled={self || update.isPending} onChange={(is_active) => update.mutate({ is_active })} /></Td>
+      <Td className="text-xs text-muted">{user.last_login_at ? formatDateTime(user.last_login_at) : t("users.never")}</Td>
     </tr>
   );
 }
 
 function UserSettings() {
+  const t = useT();
   const { can, user: me } = useAuth();
   const [adding, setAdding] = useState(false);
   const list = useQuery({ queryKey: keys.users, queryFn: () => users.list(), enabled: can(P.usersManage) });
-  if (!can(P.usersManage)) return <EmptyState title="Requires the users:manage permission" description="Administrators manage user accounts and roles." />;
+  if (!can(P.usersManage)) return <EmptyState title={t("common.adminOnly")} description={t("users.adminOnly")} />;
   return (
     <Card>
-      <CardHeader title="Users" description="The last active admin cannot be demoted or deactivated" actions={<Button size="sm" variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setAdding(true)}>Add user</Button>} />
+      <CardHeader title={t("users.title")} description={t("users.description")} actions={<Button size="sm" variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setAdding(true)}>{t("users.add")}</Button>} />
       <QueryView query={list} skeleton={<Skeleton className="m-4 h-40" />}>
         {(page) => (
           <Table>
-            <thead><tr><Th>User</Th><Th>Role</Th><Th>Active</Th><Th>Last login</Th></tr></thead>
+            <thead><tr><Th>{t("users.col.user")}</Th><Th>{t("users.role")}</Th><Th>{t("users.col.active")}</Th><Th>{t("users.col.lastLogin")}</Th></tr></thead>
             <tbody>{page.items.map((u) => <UserRow key={u.id} user={u} self={u.id === me?.id} />)}</tbody>
           </Table>
         )}
@@ -601,18 +612,19 @@ function UserSettings() {
 }
 
 export default function SettingsPage() {
+  const t = useT();
   const [tab, setTab] = useState<Tab>("ai");
   return (
     <>
-      <PageHeader title="Settings" description="AI provider, detection rules, notification channels and users." />
+      <PageHeader title={t("settings.title")} description={t("settings.description")} />
       <Tabs<Tab>
         value={tab}
         onChange={setTab}
         items={[
-          { value: "ai", label: "AI provider" },
-          { value: "rules", label: "Detection rules" },
-          { value: "channels", label: "Notification channels" },
-          { value: "users", label: "Users" },
+          { value: "ai", label: t("settings.tab.ai") },
+          { value: "rules", label: t("settings.tab.rules") },
+          { value: "channels", label: t("settings.tab.channels") },
+          { value: "users", label: t("users.title") },
         ]}
       />
       <div className="mt-4">

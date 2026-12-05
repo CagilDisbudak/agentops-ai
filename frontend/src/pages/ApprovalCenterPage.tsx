@@ -5,11 +5,13 @@ import { approvals, keys } from "@/api/endpoints";
 import { ApprovalCard } from "@/components/ApprovalCard";
 import { Card, EmptyState, PageHeader, Pagination, QueryView, Skeleton, Tabs } from "@/components/ui";
 import { useLiveInvalidate } from "@/hooks/useLive";
+import { useT } from "@/i18n";
 
 type View = "pending" | "approved" | "history";
 const LIMIT = 20;
 
 export default function ApprovalCenterPage() {
+  const t = useT();
   const [view, setView] = useState<View>("pending");
   const [offset, setOffset] = useState(0);
   useLiveInvalidate(["approvals"], [["approvals"]]);
@@ -20,8 +22,8 @@ export default function ApprovalCenterPage() {
   return (
     <>
       <PageHeader
-        title="Approval center"
-        description="State-changing actions proposed by the AI agent. Nothing runs without a decision here; each approval is single use."
+        title={t("decisions.title")}
+        description={t("decisions.description")}
       />
       <Tabs<View>
         value={view}
@@ -30,9 +32,9 @@ export default function ApprovalCenterPage() {
           setOffset(0);
         }}
         items={[
-          { value: "pending", label: `Pending${pending.data ? ` (${pending.data.total})` : ""}` },
-          { value: "approved", label: "Approved, not yet executed" },
-          { value: "history", label: "All" },
+          { value: "pending", label: `${t("decisions.tab.pending")}${pending.data ? ` (${pending.data.total})` : ""}` },
+          { value: "approved", label: t("decisions.tab.approved") },
+          { value: "history", label: t("decisions.tab.all") },
         ]}
       />
       <div className="mt-4">
@@ -41,12 +43,12 @@ export default function ApprovalCenterPage() {
             page.items.length === 0 ? (
               <Card>
                 <EmptyState
-                  title={view === "pending" ? "Nothing waiting for a decision" : "No approvals"}
-                  description="When the agent proposes a restart, scaling or a GitHub issue, the request appears here."
+                  title={view === "pending" ? t("decisions.empty.pending") : t("decisions.empty")}
+                  description={t("decisions.emptyHint")}
                 />
               </Card>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-4">
                 {page.items.map((a) => <ApprovalCard key={a.id} approval={a} />)}
                 <Pagination total={page.total} limit={page.limit} offset={page.offset} onChange={setOffset} />
               </div>

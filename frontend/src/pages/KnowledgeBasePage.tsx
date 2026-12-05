@@ -27,11 +27,13 @@ import {
 } from "@/components/ui";
 import { formatBytes, timeAgo } from "@/lib/format";
 import { P } from "@/lib/permissions";
+import { type MessageKey, useT } from "@/i18n";
 
 const SOURCE_TYPES: SourceType[] = ["runbook", "architecture", "markdown", "pdf", "text", "github", "incident"];
 const LIMIT = 25;
 
 function UploadDialog({ replace, onClose }: { replace?: KnowledgeDocument; onClose: () => void }) {
+  const t = useT();
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
   const [form, setForm] = useState({ title: "", source_type: "", tags: "", services: "" });
@@ -54,18 +56,18 @@ function UploadDialog({ replace, onClose }: { replace?: KnowledgeDocument; onClo
     <Dialog
       open
       onClose={onClose}
-      title={replace ? `Replace “${replace.title}”` : "Upload a document"}
+      title={replace ? t("kb.upload.replaceTitle", { title: replace.title }) : t("kb.upload.title")}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant="primary" disabled={!file} loading={mutation.isPending} onClick={() => mutation.mutate()}>
-            {replace ? "Replace and re-index" : "Upload and index"}
+            {replace ? t("kb.upload.replace") : t("kb.upload.submit")}
           </Button>
         </>
       }
     >
       <div className="space-y-4">
-        <Field label="File" hint="Markdown, plain text or PDF, up to the configured size limit">
+        <Field label={t("kb.upload.file")} hint={t("kb.upload.fileHint")}>
           {(id) => (
             <input
               id={id}
@@ -76,24 +78,24 @@ function UploadDialog({ replace, onClose }: { replace?: KnowledgeDocument; onClo
             />
           )}
         </Field>
-        <Field label="Title" hint="Defaults to the first heading or the file name">
+        <Field label={t("kb.upload.titleField")} hint={t("kb.upload.titleHint")}>
           {(id) => <Input id={id} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />}
         </Field>
         {!replace && (
-          <Field label="Source type" hint="Detected from the file when left empty">
+          <Field label={t("kb.sourceType")} hint={t("kb.upload.sourceHint")}>
             {(id) => (
               <Select id={id} value={form.source_type} onChange={(e) => setForm({ ...form, source_type: e.target.value })}>
-                <option value="">Detect automatically</option>
+                <option value="">{t("kb.upload.detect")}</option>
                 {SOURCE_TYPES.filter((s) => s !== "incident" && s !== "github").map((s) => <option key={s} value={s}>{s}</option>)}
               </Select>
             )}
           </Field>
         )}
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Tags" hint="Comma-separated">
+          <Field label={t("kb.upload.tags")} hint={t("common.commaSeparated")}>
             {(id) => <Input id={id} value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} />}
           </Field>
-          <Field label="Services" hint="Comma-separated">
+          <Field label={t("incidents.col.services")} hint={t("common.commaSeparated")}>
             {(id) => <Input id={id} value={form.services} onChange={(e) => setForm({ ...form, services: e.target.value })} />}
           </Field>
         </div>
@@ -104,6 +106,7 @@ function UploadDialog({ replace, onClose }: { replace?: KnowledgeDocument; onClo
 }
 
 function GithubDialog({ onClose }: { onClose: () => void }) {
+  const t = useT();
   const queryClient = useQueryClient();
   const [repo, setRepo] = useState("");
   const [prefix, setPrefix] = useState("docs/");
@@ -115,10 +118,10 @@ function GithubDialog({ onClose }: { onClose: () => void }) {
     <Dialog
       open
       onClose={onClose}
-      title="Import documentation from GitHub"
+      title={t("kb.github.title")}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>Close</Button>
+          <Button variant="ghost" onClick={onClose}>{t("common.close")}</Button>
           <Button variant="primary" disabled={!/^[\w.-]+\/[\w.-]+$/.test(repo.trim())} loading={mutation.isPending} onClick={() => mutation.mutate()}>
             Import
           </Button>
@@ -126,20 +129,21 @@ function GithubDialog({ onClose }: { onClose: () => void }) {
       }
     >
       <div className="space-y-4">
-        <Field label="Repository" hint="owner/name; README.md and Markdown files under the prefix are imported">
+        <Field label={t("kb.github.repo")} hint={t("kb.github.repoHint")}>
           {(id) => <Input id={id} placeholder="owner/repository" value={repo} onChange={(e) => setRepo(e.target.value)} />}
         </Field>
-        <Field label="Path prefix">
+        <Field label={t("kb.github.prefix")}>
           {(id) => <Input id={id} value={prefix} onChange={(e) => setPrefix(e.target.value)} />}
         </Field>
         <InlineError error={mutation.error} />
-        {mutation.data && <p className="text-xs text-ok">Imported or updated {mutation.data.length} document(s).</p>}
+        {mutation.data && <p className="text-sm text-ok">{t("kb.github.done", { n: mutation.data.length })}</p>}
       </div>
     </Dialog>
   );
 }
 
 function Documents() {
+  const t = useT();
   const { can } = useAuth();
   const queryClient = useQueryClient();
   const [sourceType, setSourceType] = useState("");
@@ -162,18 +166,18 @@ function Documents() {
   return (
     <Card>
       <CardHeader
-        title="Documents"
-        description="Indexed into Qdrant; the agent retrieves runbooks, architecture docs and past incidents from here"
+        title={t("kb.documents")}
+        description={t("kb.documents.description")}
         actions={
           <>
-            <Select aria-label="Source type" className="h-8 w-40 text-xs" value={sourceType} onChange={(e) => { setSourceType(e.target.value); setOffset(0); }}>
-              <option value="">All sources</option>
+            <Select aria-label={t("kb.sourceType")} className="h-8 w-40 text-sm" value={sourceType} onChange={(e) => { setSourceType(e.target.value); setOffset(0); }}>
+              <option value="">{t("kb.allSources")}</option>
               {SOURCE_TYPES.map((s) => <option key={s} value={s}>{s}</option>)}
             </Select>
             {writable && (
               <>
-                <Button size="sm" icon={<GitBranch className="size-3.5" />} onClick={() => setImporting(true)}>GitHub import</Button>
-                <Button size="sm" variant="primary" icon={<Upload className="size-3.5" />} onClick={() => setUploading(true)}>Upload</Button>
+                <Button size="sm" icon={<GitBranch className="size-3.5" />} onClick={() => setImporting(true)}>{t("kb.github.button")}</Button>
+                <Button size="sm" variant="primary" icon={<Upload className="size-3.5" />} onClick={() => setUploading(true)}>{t("kb.upload.button")}</Button>
               </>
             )}
           </>
@@ -183,12 +187,12 @@ function Documents() {
       <QueryView query={list} skeleton={<Skeleton className="m-4 h-64" />}>
         {(page) =>
           page.items.length === 0 ? (
-            <EmptyState title="No documents" description="Upload runbooks or import repository docs to ground the agent's answers." />
+            <EmptyState title={t("kb.empty")} description={t("kb.emptyHint")} />
           ) : (
             <>
               <Table>
                 <thead>
-                  <tr><Th>Title</Th><Th>Source</Th><Th>Status</Th><Th>Chunks</Th><Th>Size</Th><Th>Updated</Th><Th /></tr>
+                  <tr><Th>{t("kb.col.title")}</Th><Th>{t("kb.col.source")}</Th><Th>{t("incidents.status")}</Th><Th>{t("kb.col.chunks")}</Th><Th>{t("kb.col.size")}</Th><Th>{t("kb.col.updated")}</Th><Th /></tr>
                 </thead>
                 <tbody>
                   {page.items.map((d) => (
@@ -202,7 +206,7 @@ function Documents() {
                       </Td>
                       <Td><Badge tone="accent">{d.source_type}</Badge></Td>
                       <Td>
-                        <Badge tone={d.status === "indexed" ? "ok" : d.status === "failed" ? "bad" : "warn"} title={d.error ?? undefined}>{d.status}</Badge>
+                        <Badge tone={d.status === "indexed" ? "ok" : d.status === "failed" ? "bad" : "warn"} title={d.error ?? undefined}>{t(`kb.status.${d.status}` as MessageKey)}</Badge>
                       </Td>
                       <Td className="tabular-nums">{d.chunk_count}</Td>
                       <Td className="whitespace-nowrap text-xs text-muted">{formatBytes(d.size_bytes)}</Td>
@@ -211,12 +215,12 @@ function Documents() {
                         {writable && (
                           <div className="flex justify-end gap-1">
                             {d.source_type !== "incident" && d.source_type !== "github" && (
-                              <Button size="sm" variant="ghost" onClick={() => setReplacing(d)} aria-label={`Replace ${d.title}`}>Replace</Button>
+                              <Button size="sm" variant="ghost" onClick={() => setReplacing(d)} aria-label={t("kb.replaceLabel", { title: d.title })}>{t("kb.replace")}</Button>
                             )}
-                            <Button size="sm" variant="ghost" aria-label={`Re-index ${d.title}`} loading={reindex.isPending && reindex.variables === d.id} onClick={() => reindex.mutate(d.id)}>
+                            <Button size="sm" variant="ghost" aria-label={t("kb.reindexLabel", { title: d.title })} loading={reindex.isPending && reindex.variables === d.id} onClick={() => reindex.mutate(d.id)}>
                               <RefreshCw className="size-3.5" />
                             </Button>
-                            <Button size="sm" variant="ghost" aria-label={`Delete ${d.title}`} onClick={() => setDeleting(d)}>
+                            <Button size="sm" variant="ghost" aria-label={t("kb.deleteLabel", { title: d.title })} onClick={() => setDeleting(d)}>
                               <Trash2 className="size-3.5 text-bad" />
                             </Button>
                           </div>
@@ -238,15 +242,15 @@ function Documents() {
         <Dialog
           open
           onClose={() => setDeleting(null)}
-          title="Delete document"
+          title={t("kb.delete.title")}
           footer={
             <>
-              <Button variant="ghost" onClick={() => setDeleting(null)}>Cancel</Button>
-              <Button variant="danger" loading={remove.isPending} onClick={() => remove.mutate(deleting.id)}>Delete</Button>
+              <Button variant="ghost" onClick={() => setDeleting(null)}>{t("common.cancel")}</Button>
+              <Button variant="danger" loading={remove.isPending} onClick={() => remove.mutate(deleting.id)}>{t("common.delete")}</Button>
             </>
           }
         >
-          <p className="text-sm">“{deleting.title}” and its {deleting.chunk_count} vectors will be removed. This cannot be undone.</p>
+          <p className="text-sm">{t("kb.delete.body", { title: deleting.title, n: deleting.chunk_count })}</p>
           <div className="mt-3"><InlineError error={remove.error} /></div>
         </Dialog>
       )}
@@ -255,6 +259,7 @@ function Documents() {
 }
 
 function Playground() {
+  const t = useT();
   const [mode, setMode] = useState<"search" | "ask">("ask");
   const [text, setText] = useState("");
   const [sourceType, setSourceType] = useState("");
@@ -269,19 +274,19 @@ function Playground() {
 
   return (
     <Card>
-      <CardHeader title="Retrieval playground" description="Query the knowledge base the way the agent does" />
+      <CardHeader title={t("kb.playground")} description={t("kb.playground.description")} />
       <form onSubmit={submit} className="space-y-3 p-4">
-        <Tabs<"search" | "ask"> value={mode} onChange={setMode} items={[{ value: "ask", label: "Ask (grounded answer)" }, { value: "search", label: "Similarity search" }]} />
+        <Tabs<"search" | "ask"> value={mode} onChange={setMode} items={[{ value: "ask", label: t("kb.mode.ask") }, { value: "search", label: t("kb.mode.search") }]} />
         <div className="flex flex-wrap gap-2">
-          <Input aria-label="Question" className="min-w-64 flex-1" placeholder={mode === "ask" ? "How do I recover from database connection failures?" : "connection refused"} value={text} onChange={(e) => setText(e.target.value)} />
+          <Input aria-label={t("kb.question")} className="min-w-64 flex-1" placeholder={mode === "ask" ? t("kb.question.placeholder") : t("kb.search.placeholder")} value={text} onChange={(e) => setText(e.target.value)} />
           {mode === "search" && (
-            <Select aria-label="Source filter" className="w-40" value={sourceType} onChange={(e) => setSourceType(e.target.value)}>
-              <option value="">All sources</option>
+            <Select aria-label={t("kb.sourceFilter")} className="w-40" value={sourceType} onChange={(e) => setSourceType(e.target.value)}>
+              <option value="">{t("kb.allSources")}</option>
               {SOURCE_TYPES.map((s) => <option key={s} value={s}>{s}</option>)}
             </Select>
           )}
           <Button type="submit" variant="primary" loading={active.isPending} icon={mode === "ask" ? <MessageCircleQuestion className="size-4" /> : <Search className="size-4" />}>
-            {mode === "ask" ? "Ask" : "Search"}
+            {mode === "ask" ? t("kb.ask") : t("kb.search")}
           </Button>
         </div>
         <InlineError error={active.error} />
@@ -293,15 +298,16 @@ function Playground() {
 }
 
 function Answer({ answer }: { answer: AskResponse }) {
+  const t = useT();
   return (
     <div className="space-y-3 border-t border-border p-4">
-      {answer.insufficient_context && <Badge tone="warn">The sources do not fully answer this</Badge>}
+      {answer.insufficient_context && <Badge tone="warn">{t("kb.insufficient")}</Badge>}
       <p className="whitespace-pre-wrap text-sm leading-relaxed">{answer.answer}</p>
       <ol className="space-y-1">
         {answer.citations.map((c) => (
           <li key={c.index} className="text-xs text-muted">
             [{c.index}] <span className="text-fg">{c.title}</span>
-            {c.section ? ` — ${c.section}` : ""}{c.page ? ` (p. ${c.page})` : ""} · score {c.score.toFixed(2)}
+            {c.section ? ` — ${c.section}` : ""}{c.page ? ` (${t("kb.page", { n: c.page })})` : ""} · {t("kb.score", { n: c.score.toFixed(2) })}
           </li>
         ))}
       </ol>
@@ -310,7 +316,8 @@ function Answer({ answer }: { answer: AskResponse }) {
 }
 
 function Hits({ hits }: { hits: SearchHit[] }) {
-  if (!hits.length) return <EmptyState title="No matching chunks" />;
+  const t = useT();
+  if (!hits.length) return <EmptyState title={t("kb.noHits")} />;
   return (
     <ul className="divide-y divide-border/60 border-t border-border">
       {hits.map((h) => (
@@ -319,7 +326,7 @@ function Hits({ hits }: { hits: SearchHit[] }) {
             <span className="font-medium text-fg">{h.citation.title}</span>
             {h.citation.section && <span className="text-muted">{h.citation.section}</span>}
             <Badge tone="accent">{h.source_type}</Badge>
-            <span className="ml-auto tabular-nums text-muted">score {h.citation.score.toFixed(3)}</span>
+            <span className="ml-auto tabular-nums text-muted">{t("kb.score", { n: h.citation.score.toFixed(3) })}</span>
           </div>
           <p className="line-clamp-4 whitespace-pre-wrap font-mono text-[11px] text-muted">{h.text}</p>
         </li>
@@ -329,9 +336,10 @@ function Hits({ hits }: { hits: SearchHit[] }) {
 }
 
 export default function KnowledgeBasePage() {
+  const t = useT();
   return (
     <>
-      <PageHeader title="Knowledge base" description="Runbooks, architecture documents, repository docs and resolved incidents used for retrieval." />
+      <PageHeader title={t("kb.title")} description={t("kb.description")} />
       <div className="space-y-4">
         <Documents />
         <Playground />

@@ -4,24 +4,54 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
+  /* Light theme (default). Text colours meet WCAG AA contrast on the surfaces. */
+  --color-surface-0: #f4f6fa;
+  --color-surface-1: #ffffff;
+  --color-surface-2: #eef2f7;
+  --color-surface-3: #e3e8f0;
+  --color-border: #dde3ec;
+  --color-fg: #0f172a;
+  --color-muted: #556074;
+  --color-accent: #0369a1;
+  --color-accent-strong: #0284c7;
+
+  --color-ok: #047857;
+  --color-warn: #b45309;
+  --color-bad: #dc2626;
+  --color-critical: #be123c;
+  --color-info: #1d4ed8;
+}
+
+/* Dark theme */
+:root[data-theme="dark"] {
   --color-surface-0: #070b14;
   --color-surface-1: #0d1422;
   --color-surface-2: #131c2e;
   --color-surface-3: #1b2740;
   --color-border: #22304a;
   --color-fg: #e6ebf5;
-  --color-muted: #8b97ad;
+  --color-muted: #94a0b6;
   --color-accent: #38bdf8;
   --color-accent-strong: #0ea5e9;
-
   --color-ok: #34d399;
   --color-warn: #fbbf24;
   --color-bad: #f87171;
-  --color-critical: #f43f5e;
+  --color-critical: #fb7185;
   --color-info: #60a5fa;
+  color-scheme: dark;
+}
+
+:root {
+  color-scheme: light;
 }
 
 @layer base {
+  body {
+    background: var(--color-surface-0);
+    color: var(--color-fg);
+    font-size: 15px;
+    -webkit-font-smoothing: antialiased;
+  }
   html,
   body,
   #root {

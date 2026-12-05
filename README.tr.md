@@ -6,14 +6,56 @@
 
 [English](README.md) · [Türkçe](README.tr.md)
 
-![AgentOps paneli](docs/images/readme/overview.png)
+![AgentOps ana sayfası](docs/images/readme/home-tr.png)
 
 </div>
 
-AgentOps bir mikroservis filosunu izler, bir şey bozulduğunda bunu fark eder ve bir yapay zekâ ajanına *nedenini*
-araştırtır. Ajan bir çözüm önerir, bir insanın onaylamasını bekler, düzeltmeyi güvenli şekilde uygular ve servisin
-gerçekten toparlandığını doğrular. Her şey tek komutla yerelde çalışır. Hiçbir model gerektirmeyen, deterministik bir
-mock LLM ile tamamen çevrimdışı çalışabilir; isterseniz OpenAI, LM Studio veya Ollama da kullanılabilir.
+## AgentOps nedir?
+
+**AgentOps, çevrimiçi servislerin ayakta kalmasını sağlayan bir yapay zekâ asistanıdır.** Servislerinizden biri
+bozulduğunda bunu saniyeler içinde fark eder, *nedenini* bulur, sade bir dille açıklar ve bir düzeltme önerir.
+Düzeltmeyi bir insan tek tıkla onaylar; AgentOps onu güvenli şekilde uygular ve servisin gerçekten toparlandığını
+kontrol eder.
+
+- **Sorun:** Canlı ortamda bir şey bozulduğunda mühendisler, nedeni bulmak için onlarca servisin logları ve
+  grafikleri arasında değerli dakikalar kaybeder; çoğu zaman gece yarısı ve baskı altında.
+- **AgentOps ne yapar:** Her servisin loglarını ve ölçümlerini izler. Bir kural sorun tespit ettiğinde olay açar. Bir
+  yapay zekâ ajanı kanıtları toplar (loglar, metrikler, geçmiş olaylar, runbook'lar) ve kök nedeni çıkarır.
+- **Neden güvenli:** Yapay zekâ yalnızca *okuyabilir*. Çalışan bir sistemi değiştiren her şey (yeniden başlatma,
+  ölçekleme, issue açma) bir öneridir ve şu koşulların hepsi sağlanmadan çalışmaz:
+  - bir insan onaylamış olmalı;
+  - onay yalnızca bir kez kullanılabilir;
+  - hedef, izin verilen servislerden biri olmalı.
+
+  Yapay zekâ yalnızca gerçekten topladığı kanıtlara atıf yapabilir ve her adım kayıt altına alınır.
+
+Somut bir örnek:
+1. Ödeme servisi veritabanı bağlantısını kaybeder.
+2. AgentOps bir saniye sonra olay açar.
+3. Yapay zekâ, hatalı log satırlarını kanıt göstererek "payment-service veritabanına bağlanamıyor (çok olası)" der ve
+   "payment-service servisini yeniden başlat" önerir.
+4. Bir mühendis **Onayla**'ya basar.
+5. Servis yeniden başlatılır, toparlanma doğrulanır, olay kapanır ve rapor yazılır.
+
+Bütün bunlar genellikle bir dakikadan kısa sürer.
+
+Her şey tek komutla kendi bilgisayarınızda çalışır. Yerleşik demo modeliyle tamamen çevrimdışı çalışabilir;
+isterseniz OpenAI, LM Studio veya Ollama da kullanılabilir.
+
+## Kullanılan teknolojiler
+
+| Alan | Teknolojiler |
+|---|---|
+| Backend servisleri | Python 3.12, FastAPI, Pydantic, SQLAlchemy (async), Alembic, uv |
+| Yapay zekâ ajanı | LangGraph (insan onayı için durabilen, durum tutan iş akışı), LangChain, OpenAI uyumlu API'ler (OpenAI, LM Studio, Ollama), çevrimdışı kullanım için yerleşik deterministik model |
+| Bilgi bankası (RAG) | Qdrant vektör veritabanı, doküman parçalama ve embedding, PDF ve Markdown içe aktarma, GitHub'dan içe aktarma |
+| Araç erişimi | Model Context Protocol (MCP, resmi Python SDK), Streamable HTTP ve stdio |
+| Veri ve mesajlaşma | PostgreSQL 16, Redis, Apache Kafka (KRaft) |
+| Gözlemlenebilirlik | Prometheus, Grafana, yapılandırılmış JSON loglar, W3C trace context |
+| Panel | React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query, React Router, Recharts; Türkçe ve İngilizce, açık ve koyu tema |
+| Güvenlik | JWT (RS256) ve dönen yenileme token'ları, Argon2id, rol tabanlı erişim kontrolü, şifrelenmiş sırlar, denetim kaydı, prompt injection savunmaları |
+| Dağıtım | Docker Compose, Kubernetes (Kustomize, RBAC, ağ politikaları, Pod Security), nginx |
+| Kalite | pytest (≈450 test, %91 kapsama), mypy (strict), Ruff, Vitest + Testing Library, ekran görüntüleri için Playwright |
 
 > **Durum:** Sekiz aşamanın tamamı bitti: backend, yapay zekâ ajanı, RAG, MCP, onaylar, bildirimler, panel,
 > Kubernetes, güvenlik incelemesi ve testler. Uçtan uca döngü hem Docker Compose'da hem Kubernetes'te (kind)
@@ -21,7 +63,8 @@ mock LLM ile tamamen çevrimdışı çalışabilir; isterseniz OpenAI, LM Studio
 
 ## İçindekiler
 
-- [Ne yapar?](#ne-yapar)
+- [AgentOps nedir?](#agentops-nedir) · [Kullanılan teknolojiler](#kullanılan-teknolojiler)
+- [Nasıl çalışır?](#nasıl-çalışır)
 - [Panel turu](#panel-turu)
 - [Hızlı başlangıç](#hızlı-başlangıç)
 - [Adım adım: arızadan çözülmüş olaya](#adım-adım-arızadan-çözülmüş-olaya)
@@ -35,7 +78,7 @@ mock LLM ile tamamen çevrimdışı çalışabilir; isterseniz OpenAI, LM Studio
 - [Yapılandırma](#yapılandırma)
 - [Yol haritası](#yol-haritası) · [Katkı](CONTRIBUTING.md) · [Güvenlik](SECURITY.md) · [Lisans](#lisans)
 
-## Ne yapar?
+## Nasıl çalışır?
 
 ```mermaid
 flowchart LR
@@ -63,76 +106,102 @@ flowchart LR
 
 ## Panel turu
 
-### Genel bakış
-Üst kısımdaki göstergeler şunları gösterir: aktif olaylar, sağlıklı ve arızalı servisler, MTTD, MTTR, hata oranı, gecikme,
-ajan çalıştırmaları ve LLM token kullanımı. Altında servis bazında hata oranları, log hacmi, token tüketimi ve bağımlılık
-grafiği yer alır. Hepsi WebSocket üzerinden canlı güncellenir. Zil simgesi olaylar, onaylar ve düzeltmelerle ilgili
-uygulama içi bildirimleri toplar.
+Panel aynı anda iki okuyucu için tasarlandı:
+- Platformu ilk kez gören biri, neler olduğunu ve kendisine bir iş düşüp düşmediğini bir dakikada anlamalı.
+- Bir mühendis ise her teknik ayrıntıya tek tıkla ulaşabilmeli.
 
-![Bildirimlerle genel bakış](docs/images/readme/overview-notifications.png)
+Arayüz **Türkçe ve İngilizce** kullanılabilir; dil üst çubuktan değiştirilir. **Açık ve koyu tema** vardır ve
+telefonda da çalışır.
 
-### Servisler ve arıza simülasyonu
-Her servis için sağlık durumu, durumun nedeni ve metrik grafikleri ile bağımlılık grafiği bu sayfadadır. Arıza paneli
-gerçek arızalar oluşturur: veritabanı kesintisi, HTTP 500'ler, gecikme, çökme, CPU doygunluğu, takılan Kafka consumer'ı.
+### Ana sayfa: her şey yolunda mı?
+En üstteki tek cümle bu soruyu yanıtlar ve yanına o anda önemli olan tek işlemi koyar; aşağıdaki örnekte bu, sizi
+bekleyen bir karardır. Altında şunlar yer alır:
+- AgentOps'un dört adımda nasıl çalıştığı;
+- ilerlemeleriyle birlikte aktif sorunlar;
+- müşteriye açık servislerin sağlığı.
 
-![Servisler](docs/images/readme/services.png)
+Grafikler ve mühendislik sayıları katlanmış *Teknik ayrıntılar* bölümündedir. MTTR gibi terimlerin yanında sade dilde
+açıklamalar vardır.
 
-### Canlı log gezgini
-Metin, servis ve seviyeye göre arama yapabilir, sonuçlarda imleç tabanlı sayfalama ile gezinebilirsiniz. Bu sırada yeni
-satırlar alındıkları anda akar. Bir satıra tıklayınca trace id, stack trace ve yapılandırılmış alanlar açılır.
+![Ana sayfa](docs/images/readme/home-tr.png)
 
-![Canlı loglar](docs/images/readme/logs.png)
+### Bir olay, hikâye gibi anlatılır
+Her olay hangi aşamada olduğunu (Tespit edildi → Yapay zekâ inceliyor → Sizin kararınız → Düzeltiliyor → Çözüldü) ve
+sırada ne olduğunu gösterir. Yapay zekâ bir düzeltme önerdiğinde karar doğrudan sayfadadır ve şunları içerir:
+- yapmak istediği işlem, tek cümleyle ("payment-service servisini yeniden başlat");
+- nedeni;
+- ne olacağı;
+- açıklamasıyla birlikte risk.
 
-### Olaylar ve yapay zekâ analizi
-Kök neden analizi bu ekranda görünür: güven oranı, birincil hipotez, alternatif açıklamalar, atıf yapılan kanıtlar ve
-önerilen düzeltme. Olay zaman çizelgesi her sinyali, kararı ve aksiyonu kaydeder.
+![Karar bekleyen olay](docs/images/readme/incident-decision-tr.png)
+
+Altında analiz sade bir dille yer alır:
+- ne olduğu;
+- yapay zekânın güveniyle ("Çok olası") birlikte en muhtemel neden;
+- bu sonuca götüren kanıtlar;
+- diğer olası açıklamalar;
+- önerilen düzeltme.
+
+Kanıt kimlikleri, zaman çizelgesi ve ham veriler katlanmış teknik ayrıntılardadır.
+
+![Olay analizi](docs/images/readme/incident-story-tr.png)
+
+### Karar vermek
+Onay penceresi, onayın tam olarak neye izin verdiğini açıklar: yalnızca bu işleme, bir kez; ardından toparlanma
+kontrol edilir. Düzeltmeden sonra olay çözüldü olarak görünür ve rapor bir tık uzaktadır.
 
 <p>
-  <img src="docs/images/readme/incident-analysis.png" alt="Yapay zekâ kök neden analizi" width="49%">
-  <img src="docs/images/readme/incident-timeline.png" alt="Olay zaman çizelgesi" width="49%">
-</p>
-
-### Onay merkezi
-Çalışan bir sistemi değiştiren hiçbir şey burada bir karar verilmeden gerçekleşmez. Her istekte aksiyon ve birebir
-parametreleri, ajanın gerekçesi, beklenen etki, risk ve destekleyici kanıtlar görünür. Onaylama ve reddetme de bu
-ekrandan yapılır.
-
-<p>
-  <img src="docs/images/readme/approvals.png" alt="Onay merkezi" width="49%">
   <img src="docs/images/readme/approve-dialog.png" alt="Onay penceresi" width="49%">
+  <img src="docs/images/readme/incident-resolved.png" alt="Çözülmüş olay" width="49%">
 </p>
 
-### Ajan çalıştırma zaman çizelgesi
-Her araştırma adım adım izlenebilir: graf düğümleri, MCP üzerinden araç çağrıları ve LLM çağrıları; girdileri,
-çıktıları, süreleri ve token sayılarıyla birlikte. Çizelge onay için verilen aradan sonra kaldığı yerden devam eder ve
-uygulama ile doğrulama sonucunu da gösterir.
+### Kararlar, rapor ve yapay zekâ etkinliği
+- *Kararlar* sayfası, yapay zekânın uygulamak istediği tüm düzeltmeleri listeler.
+- Olay raporu yalnızca kayıtlı gerçeklerden yazılır (Markdown veya PDF).
+- *Yapay zekâ etkinliği* her incelemeyi adım adım gösterir: yapay zekâ neye baktı, hangi aracı kullandı ve ne sonuca
+  vardı.
 
-![Ajan çalıştırma zaman çizelgesi](docs/images/readme/agent-run.png)
+<p>
+  <img src="docs/images/readme/decisions.png" alt="Kararlar" width="49%">
+  <img src="docs/images/readme/report.png" alt="Olay raporu" width="49%">
+</p>
 
-### Olay raporları
-Her çözümde yalnızca kayıtlı gerçeklerden üretilir. İçinde yönetici özeti, zaman çizelgesi, kök neden, kanıtlar,
-düzeltme, sonuç ve önleyici öneriler bulunur. Markdown veya PDF olarak indirilebilir.
+![Yapay zekâ etkinliği](docs/images/readme/agent-run.png)
 
-![Olay raporu](docs/images/readme/report.png)
+### Servisler, loglar ve arıza simülasyonu
+Her servisin sağlığı ve ölçümleri bu sayfadadır. Bir panelden bir demo servisini kasıtlı olarak bozabilir ve
+AgentOps'un tepkisini izleyebilirsiniz. Seçilebilecek arızalar:
+- veritabanı kesintisi;
+- başarısız istekler;
+- yavaş yanıtlar;
+- çökme;
+- CPU aşırı yükü;
+- takılan mesaj işleme.
 
-### Bilgi bankası, MCP araçları, denetim ve ayarlar
-Bilgi bankasına runbook, PDF ve depo dokümanları yükleyip indeksleyebilir, kaynak gösteren yanıtlarla soru
-sorabilirsiniz. MCP araç kayıt defterinde her aracı ve her araç çağrısını inceleyebilirsiniz. Denetim kaydında arama
-yapılabilir; ayarlardan tespit kuralları, bildirim kanalları ve kullanıcılar yönetilir.
+*Canlı loglar* sayfası tüm log satırlarını canlı akıtır ve aranabilir kılar.
+
+<p>
+  <img src="docs/images/readme/services.png" alt="Servisler ve arıza simülasyonu" width="49%">
+  <img src="docs/images/readme/logs.png" alt="Canlı loglar" width="49%">
+</p>
+
+### Bilgi bankası, yapay zekâ araçları, denetim ve ayarlar
+- Runbook ve depo dokümanları yükleyebilir, kaynak gösterilerek yanıtlanan sorular sorabilirsiniz.
+- Yapay zekânın neye bakıp ne yapabileceğini (MCP araçları) ve yaptığı her çağrıyı görebilirsiniz.
+- Denetim kaydında arama yapabilirsiniz.
+- Tespit kurallarını, bildirim kanallarını, kullanıcıları ve yapay zekâ sağlayıcısını ayarlayabilirsiniz.
 
 <p>
   <img src="docs/images/readme/knowledge.png" alt="Bilgi bankası" width="49%">
-  <img src="docs/images/readme/mcp.png" alt="MCP araç kayıt defteri" width="49%">
+  <img src="docs/images/readme/mcp.png" alt="Yapay zekâ araçları" width="49%">
 </p>
 <p>
   <img src="docs/images/readme/audit.png" alt="Denetim kaydı" width="49%">
   <img src="docs/images/readme/rules.png" alt="Tespit kuralları" width="49%">
 </p>
 
-### Mobilde de çalışır
-Arayüz telefon genişliğine kadar uyum sağlar. Nöbetçi mühendis inceleme ve onayı her yerden yapabilir.
-
-<p align="center"><img src="docs/images/readme/mobile.png" alt="Telefonda onay merkezi" width="300"></p>
+### Telefonda
+<p align="center"><img src="docs/images/readme/mobile.png" alt="Telefonda ana sayfa" width="300"></p>
 
 ## Hızlı başlangıç
 
@@ -172,18 +241,19 @@ Durdurmak için `docker compose down` kullanın. Veri volume'larını da silmek 
 
 1. **Giriş yapın:** http://localhost:3000 adresinde engineer veya admin hesabıyla oturum açın. Trafik üreteci arka planda
    zaten sipariş veriyor.
-2. **Bir şeyi bozun:** *Services* → *Fault simulation* → `payment-service` üzerinde **Inject** → *Database connection
-   failures*. Servis artık gerçekten hata verir: veritabanı sürücüsü "connection refused" alır.
-3. **Tespiti izleyin:** Birkaç saniye içinde servis *degraded* olur ve hata logları *Live logs* sayfasına akmaya başlar.
-   *Incidents* altında, hatalı log satırlarını kanıt olarak içeren bir olay belirir.
-4. **Yapay zekâ analizini okuyun:** Ajan otomatik başlar. Olayı açtığınızda kök neden analizi sorunu
-   `payment-service`'in veritabanı bağlantısı olarak belirtir. Güven oranını, alternatif açıklamaları ve kanıtları da
-   gösterir ve yeniden başlatma önerir.
-5. **Karar verin:** Olay *Awaiting approval* durumundadır. *Approval center*'da gerekçeyi, etkiyi ve riski inceleyip
-   **Approve**'a basın.
-6. **Düzeldiğini görün:** Ajan konteyneri MCP sunucusu üzerinden yeniden başlatır. Ardından yeniden başlatmadan daha yeni,
-   sağlıklı bir metrik ölçümü bekler ve olayı çözer. Olay raporu *Report* sekmesindedir (Markdown/PDF). Bildirimleri zil
-   simgesinde, ajanın attığı her adımı ise *Agent runs* sayfasında görebilirsiniz.
+2. **Bir şeyi bozun:** *Servisler* → *Arıza simülasyonu* → `payment-service` üzerinde **Boz** → *Veritabanı bağlantı
+   hataları* → **Arızayı başlat**. Servis artık gerçekten hata verir: veritabanı sürücüsü "connection refused" alır.
+3. **Tespiti izleyin:** Birkaç saniye içinde servis *Sorun yaşıyor* olarak görünür. Hata satırları *Canlı loglar*
+   sayfasına akar ve ana sayfa yeni sorunu bildirir.
+4. **Yapay zekâ analizini okuyun:** Yapay zekâ kendiliğinden başlar. Olayı açtığınızda şunları görürsünüz:
+   - ne olduğunun açıklaması;
+   - güven düzeyi ve kanıtlarıyla birlikte en muhtemel neden: `payment-service` veritabanına ulaşamıyor;
+   - "payment-service servisini yeniden başlat" önerisi.
+5. **Karar verin:** Ana sayfada *Bir karar sizi bekliyor* yazar. Olay sayfasında (veya *Kararlar* altında) gerekçeyi,
+   etkiyi ve riski inceleyip **Onayla**'ya basın.
+6. **Düzeldiğini görün:** Yeniden başlatma MCP sunucusu üzerinden çalışır. AgentOps yeniden başlatmadan sonra alınmış
+   sağlıklı bir ölçüm bekler ve olayı çözer. *Raporu oku* düğmesi olay raporunu (Markdown/PDF) açar. Bildirimler zil
+   simgesindedir; her adım *Yapay zekâ etkinliği* sayfasında görülebilir.
 
 Aynı akış API ile de yapılabilir:
 
@@ -318,10 +388,10 @@ LLM_BASE_URL=http://host.docker.internal:11434/v1
 LLM_MODEL=llama3.1:8b
 ```
 
-Ardından `docker compose up -d agent-service rag-service` komutunu çalıştırın ve bağlantıyı *Settings → AI provider →
-Test connection* ile sınayın.
+Ardından `docker compose up -d agent-service rag-service` komutunu çalıştırın ve bağlantıyı *Ayarlar → Yapay zekâ sağlayıcısı →
+Bağlantıyı test et* ile sınayın.
 
-Yöneticiler ajanın sağlayıcısını çalışma anında da değiştirebilir: *Settings → AI provider → Change provider*.
+Yöneticiler ajanın sağlayıcısını çalışma anında da değiştirebilir: *Ayarlar → Yapay zekâ sağlayıcısı → Sağlayıcıyı değiştir*.
 Aday ayar kaydetmeden önce test edilebilir; ortam ayarlarına tek tıkla geri dönülebilir. Değişiklik yeniden
 başlatma gerektirmeden bir sonraki LLM çağrısında geçerli olur ve tüm ajan replikalarına ulaşır.
 

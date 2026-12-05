@@ -34,6 +34,23 @@ frontend/
     └── test/                 # vitest + Testing Library: client, socket, utilities, page flows against a fetch stub
 ```
 
+## Language, theme and plain-language design
+
+- **Languages:** English and Turkish (`src/i18n/en.ts`, `src/i18n/tr.ts`). Keys are typed: the Turkish catalog is a
+  `Record<MessageKey, string>`, so a missing translation fails the type check. The language comes from
+  `localStorage["agentops.lang"]`, else the browser language; the header and the sign-in page have a switch. Dates,
+  numbers and durations follow the language (`lib/format.ts`). Text written by the platform's AI (analysis, reasoning)
+  comes from the backend and is shown as written.
+- **Themes:** light (default) and dark, switched with `data-theme` on `<html>` and stored in
+  `localStorage["agentops.theme"]`. All colours are CSS variables in `index.css`; charts and the dependency graph use
+  the same variables.
+- **Plain language first:** `lib/narrative.ts` turns platform state into sentences — the incident stage
+  (Detected → AI investigating → Your decision → Fixing → Resolved), what happens next and who has to act, confidence
+  in words ("Very likely"), actions as sentences ("Restart payment-service"), risk with an explanation, and evidence
+  kinds. Pages lead with a status sentence and a single primary action; technical detail (evidence IDs, timelines,
+  charts, raw parameters) sits in collapsed sections (`Collapsible`, lazily rendered where it fetches data), and terms
+  such as MTTR have an `InfoTip`.
+
 ## Conventions
 
 - **Server state** lives in TanStack Query. WebSocket events invalidate the affected query prefixes (bursts coalesced

@@ -7,6 +7,7 @@ import { useAuth } from "@/auth/AuthContext";
 import { Badge, Button, Card, EmptyState, Input, PageHeader, Pagination, QueryView, Select, Skeleton, Table, Td, Th } from "@/components/ui";
 import { formatDateTime } from "@/lib/format";
 import { P } from "@/lib/permissions";
+import { useT } from "@/i18n";
 
 const LIMIT = 50;
 
@@ -38,6 +39,7 @@ function Row({ entry }: { entry: AuditEntry }) {
 }
 
 export default function AuditLogPage() {
+  const t = useT();
   const { can } = useAuth();
   const [draft, setDraft] = useState({ action_prefix: "", outcome: "", resource_type: "" });
   const [query, setQuery] = useState<AuditQuery>({ limit: LIMIT, offset: 0 });
@@ -55,31 +57,31 @@ export default function AuditLogPage() {
   }
 
   if (!can(P.auditRead)) {
-    return <EmptyState title="Requires the audit:read permission" description="Only administrators can read the audit trail." />;
+    return <EmptyState title={t("common.adminOnly")} description={t("audit.adminOnly")} />;
   }
   return (
     <>
-      <PageHeader title="Audit log" description="Logins, permission denials, approvals, MCP tool calls, remediation and configuration changes." />
+      <PageHeader title={t("audit.title")} description={t("audit.description")} />
       <Card>
         <form onSubmit={apply} className="flex flex-wrap items-center gap-2 border-b border-border p-4">
-          <Input aria-label="Action prefix" className="w-56" placeholder="Action prefix, e.g. approval." value={draft.action_prefix} onChange={(e) => setDraft({ ...draft, action_prefix: e.target.value })} />
-          <Select aria-label="Outcome" className="w-36" value={draft.outcome} onChange={(e) => setDraft({ ...draft, outcome: e.target.value })}>
-            <option value="">Any outcome</option>
+          <Input aria-label={t("audit.action")} className="w-60" placeholder={t("audit.action.placeholder")} value={draft.action_prefix} onChange={(e) => setDraft({ ...draft, action_prefix: e.target.value })} />
+          <Select aria-label={t("audit.outcome")} className="w-40" value={draft.outcome} onChange={(e) => setDraft({ ...draft, outcome: e.target.value })}>
+            <option value="">{t("audit.anyOutcome")}</option>
             <option value="success">success</option>
             <option value="denied">denied</option>
             <option value="failure">failure</option>
           </Select>
-          <Input aria-label="Resource type" className="w-44" placeholder="Resource type" value={draft.resource_type} onChange={(e) => setDraft({ ...draft, resource_type: e.target.value })} />
-          <Button type="submit" variant="primary">Apply</Button>
+          <Input aria-label={t("audit.resource")} className="w-44" placeholder={t("audit.resource")} value={draft.resource_type} onChange={(e) => setDraft({ ...draft, resource_type: e.target.value })} />
+          <Button type="submit" variant="primary">{t("common.apply")}</Button>
         </form>
         <QueryView query={list} skeleton={<Skeleton className="m-4 h-64" />}>
           {(page) =>
             page.items.length === 0 ? (
-              <EmptyState title="No audit entries match" />
+              <EmptyState title={t("audit.empty")} />
             ) : (
               <>
                 <Table>
-                  <thead><tr><Th>Time</Th><Th>Action</Th><Th>Actor</Th><Th>Resource</Th><Th>Outcome</Th><Th>Service</Th></tr></thead>
+                  <thead><tr><Th>{t("common.time")}</Th><Th>{t("audit.col.action")}</Th><Th>{t("audit.col.actor")}</Th><Th>{t("audit.resource")}</Th><Th>{t("audit.outcome")}</Th><Th>{t("audit.col.service")}</Th></tr></thead>
                   <tbody>{page.items.map((e) => <Row key={e.id} entry={e} />)}</tbody>
                 </Table>
                 <Pagination total={page.total} limit={page.limit} offset={page.offset} onChange={(offset) => setQuery({ ...query, offset })} />

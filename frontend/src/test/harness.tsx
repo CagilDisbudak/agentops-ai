@@ -5,6 +5,8 @@ import { vi } from "vitest";
 
 import { routes } from "@/App";
 import { AuthProvider } from "@/auth/AuthContext";
+import { I18nProvider } from "@/i18n";
+import { ThemeProvider } from "@/theme";
 
 export type Route = (url: URL, init: RequestInit) => unknown | Response | undefined;
 
@@ -66,11 +68,15 @@ export function renderAt(path: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <RouterProvider router={router} />
-      </AuthProvider>
-    </QueryClientProvider>,
+    <I18nProvider>
+      <ThemeProvider>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <RouterProvider router={router} />
+          </AuthProvider>
+        </QueryClientProvider>
+      </ThemeProvider>
+    </I18nProvider>,
   );
   return router;
 }

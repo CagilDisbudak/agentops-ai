@@ -45,7 +45,7 @@ describe("authentication", () => {
         : undefined,
     );
     const router = renderAt("/incidents");
-    expect(await screen.findByRole("heading", { name: "Sign in to AgentOps" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/login");
     await userEvent.type(screen.getByLabelText("Email"), "viewer@agentops.test");
     await userEvent.type(screen.getByLabelText("Password"), "wrong");
@@ -65,7 +65,7 @@ describe("authentication", () => {
     await userEvent.type(await screen.findByLabelText("Email"), "engineer@agentops.test");
     await userEvent.type(screen.getByLabelText("Password"), "Engineer-Password-1");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByRole("heading", { name: "Approval center" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Decisions" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/approvals");
     expect(sessionStorage.getItem("agentops.refresh")).toBe("refresh-token-zzzzzzzzzzzzzzzz");
   });
@@ -95,7 +95,9 @@ describe("approval center", () => {
     );
     renderAt("/approvals");
     await screen.findAllByText("payment-service lost its database connection pool");
-    for (const button of screen.getAllByRole("button", { name: /Approve|Reject/ })) expect(button).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /^(Approve|Reject)$/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Only engineers and administrators can decide.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Restart payment-service" })).toBeInTheDocument();
   });
 });
 
@@ -105,16 +107,35 @@ describe("incident detail", () => {
     (url: URL) => (url.pathname === "/api/v1/incidents/i1/timeline" ? [] : undefined),
   ];
 
-  it("shows the root cause analysis, proposed actions and allowed transitions", async () => {
+  it("tells the story: what happened, the likely cause, the proposed fix and the allowed transitions", async () => {
     mockApi(...session("engineer"), ...routes);
     renderAt("/incidents/i1");
-    expect(await screen.findByText("Database connection failures in payment-service")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Database connection failures in payment-service" })).toBeInTheDocument();
+    expect(screen.getByText("The payment-service connection pool is broken")).toBeInTheDocument();
     expect(screen.getByText("payment-service cannot connect to its database")).toBeInTheDocument();
-    expect(screen.getByText("82%")).toBeInTheDocument();
+    expect(screen.getByText("Likely")).toBeInTheDocument();
+    expect(screen.getByText("AI confidence 82%")).toBeInTheDocument();
+    expect(screen.getAllByText("Restart payment-service")[0]).toBeInTheDocument();
     expect(screen.getByText("Rebuild the pool")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Investigate with AI/ })).toBeInTheDocument();
-    const select = screen.getByLabelText("Change status");
-    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Change status…", "RESOLVING", "OPEN", "RESOLVED"]);
+    // Awaiting approval, but no pending request any more: the incident is back with the team.
+    expect(screen.getByText("Handed back to the team")).toBeInTheDocument();
+    const select = screen.getByLabelText("Change status manually…");
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Change status manually…",
+      "Fix in progress",
+      "Open",
+      "Resolved",
+    ]);
+  });
+
+  it("puts a pending decision on the incident page", async () => {
+    mockApi(...session("engineer"), ...routes, (url) =>
+      url.pathname === "/api/v1/approvals" ? { items: [approval], total: 1, limit: 10, offset: 0 } : undefined,
+    );
+    renderAt("/incidents/i1");
+    expect(await screen.findByText("Your decision is needed")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Go to the decision" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
   });
 
   it("hides write actions from viewers", async () => {
@@ -122,7 +143,7 @@ describe("incident detail", () => {
     renderAt("/incidents/i1");
     await screen.findByText("Database connection failures in payment-service");
     expect(screen.queryByRole("button", { name: /Investigate with AI/ })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Change status")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Change status manually…")).not.toBeInTheDocument();
   });
 });
 
@@ -131,8 +152,34 @@ describe("navigation", () => {
     mockApi(...session("engineer"));
     renderAt("/knowledge");
     expect(await screen.findByRole("heading", { name: "Knowledge base" })).toBeInTheDocument();
-    const nav = screen.getByRole("navigation", { name: "Main" });
+    const nav = screen.getByRole("navigation", { name: "Main navigation" });
     expect(within(nav).queryByText("Audit log")).not.toBeInTheDocument();
-    expect(within(nav).getByText("Approval center")).toBeInTheDocument();
+    expect(within(nav).getByText("Decisions")).toBeInTheDocument();
+  });
+});
+
+describe("languages", () => {
+  it("switches the whole interface to Turkish and remembers it", async () => {
+    mockApi();
+    renderAt("/login");
+    await userEvent.selectOptions(await screen.findByLabelText("Language"), "tr");
+    expect(await screen.findByRole("heading", { name: "Giriş yap" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Şifre")).toBeInTheDocument();
+    expect(localStorage.getItem("agentops.lang")).toBe("tr");
+    expect(document.documentElement.lang).toBe("tr");
+    localStorage.removeItem("agentops.lang");
+  });
+
+  it("explains the home page in plain words when everything is fine", async () => {
+    mockApi(...session("viewer"), (url) =>
+      url.pathname === "/api/v1/services"
+        ? [{ name: "payment-service", display_name: "Payment Service", kind: "demo", status: "healthy", base_url: "", version: null,
+            dependencies: [], status_reason: null, last_seen_at: null, last_status_change_at: null, latest_metrics: {}, latest_metrics_at: null }]
+        : undefined,
+    );
+    renderAt("/");
+    expect(await screen.findByText("Everything is running normally", {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByText("How AgentOps works")).toBeInTheDocument();
+    expect(screen.getByText("Payment Service")).toBeInTheDocument();
   });
 });

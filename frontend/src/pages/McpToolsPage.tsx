@@ -9,8 +9,10 @@ import { Badge, Card, CardHeader, EmptyState, KeyValue, PageHeader, QueryView, S
 import { useLiveInvalidate } from "@/hooks/useLive";
 import { formatDateTime, timeAgo } from "@/lib/format";
 import { P } from "@/lib/permissions";
+import { useT } from "@/i18n";
 
 function ToolRow({ tool }: { tool: McpTool }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const properties = Object.entries(tool.input_schema.properties ?? {});
   const required = new Set(tool.input_schema.required ?? []);
@@ -19,21 +21,21 @@ function ToolRow({ tool }: { tool: McpTool }) {
       <tr className="cursor-pointer hover:bg-surface-2/60" onClick={() => setOpen((v) => !v)}>
         <Td className="font-mono text-xs text-accent">{tool.name}</Td>
         <Td className="max-w-md text-xs text-muted">{tool.description}</Td>
-        <Td><Badge tone={tool.access === "read" ? "info" : "warn"}>{tool.access}</Badge></Td>
+        <Td><Badge tone={tool.access === "read" ? "info" : "warn"}>{tool.access === "read" ? t("mcp.access.read") : t("mcp.access.write")}</Badge></Td>
         <Td className="font-mono text-[11px]">{tool.required_scope}</Td>
         <Td>
           <span className="flex gap-1.5">
-            {tool.requires_approval && <Badge tone="bad" title="Needs an approved, unused approval_id"><Lock className="size-3" /> approval</Badge>}
-            {tool.open_world && <Badge title="Reaches outside the platform"><Globe className="size-3" /> external</Badge>}
+            {tool.requires_approval && <Badge tone="bad" title={t("mcp.guard.approval.tip")}><Lock className="size-3" /> {t("mcp.guard.approval")}</Badge>}
+            {tool.open_world && <Badge title={t("mcp.guard.external.tip")}><Globe className="size-3" /> {t("mcp.guard.external")}</Badge>}
           </span>
         </Td>
       </tr>
       {open && (
         <tr className="bg-surface-0/60">
           <Td colSpan={5}>
-            <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted">Input schema</p>
+            <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">{t("mcp.inputSchema")}</p>
             {properties.length === 0 ? (
-              <p className="text-xs text-muted">No parameters.</p>
+              <p className="text-xs text-muted">{t("mcp.noParameters")}</p>
             ) : (
               <ul className="space-y-1">
                 {properties.map(([name, prop]) => (
@@ -53,15 +55,16 @@ function ToolRow({ tool }: { tool: McpTool }) {
 }
 
 function RecentCalls() {
+  const t = useT();
   const calls = useQuery({ queryKey: keys.mcpCalls, queryFn: () => mcp.calls(50), refetchInterval: 15_000 });
   return (
     <QueryView query={calls} skeleton={<Skeleton className="m-4 h-40" />}>
       {(page) =>
         page.items.length === 0 ? (
-          <EmptyState title="No tool calls recorded yet" />
+          <EmptyState title={t("mcp.calls.empty")} />
         ) : (
           <Table>
-            <thead><tr><Th>Time</Th><Th>Tool</Th><Th>Caller</Th><Th>Outcome</Th><Th>Details</Th></tr></thead>
+            <thead><tr><Th>{t("common.time")}</Th><Th>{t("mcp.col.tool")}</Th><Th>{t("mcp.col.caller")}</Th><Th>{t("audit.outcome")}</Th><Th>{t("mcp.col.details")}</Th></tr></thead>
             <tbody>
               {page.items.map((e) => (
                 <tr key={e.id}>
@@ -84,12 +87,13 @@ function RecentCalls() {
 }
 
 export default function McpToolsPage() {
+  const t = useT();
   const { can } = useAuth();
   useLiveInvalidate(["agent"], [keys.mcpCalls]);
   const registry = useQuery({ queryKey: keys.mcpTools, queryFn: mcp.tools });
   return (
     <>
-      <PageHeader title="MCP tool registry" description="Tools the MCP server exposes to the agent and to external MCP clients, with their permissions." />
+      <PageHeader title={t("mcp.title")} description={t("mcp.description")} />
       <QueryView query={registry} skeleton={<Skeleton className="h-64" />}>
         {(r) => (
           <div className="space-y-4">
@@ -97,9 +101,9 @@ export default function McpToolsPage() {
               <KeyValue
                 items={[
                   ["Endpoint", <span key="e" className="font-mono">{window.location.origin}{r.endpoint}</span>],
-                  ["Transports", r.transports.join(", ")],
-                  ["Container runtime", r.runtime],
-                  ["Tools", `${r.tools.length} (${r.tools.filter((t) => t.access === "read").length} read, ${r.tools.filter((t) => t.access === "write").length} write)`],
+                  [t("mcp.transports"), r.transports.join(", ")],
+                  [t("mcp.runtime"), r.runtime],
+                  [t("mcp.tools"), t("mcp.toolsCount", { total: r.tools.length, read: r.tools.filter((x) => x.access === "read").length, write: r.tools.filter((x) => x.access === "write").length })],
                 ]}
               />
               <p className="mt-4 flex items-center gap-2 text-xs text-muted">
@@ -107,9 +111,9 @@ export default function McpToolsPage() {
               </p>
             </Card>
             <Card>
-              <CardHeader title="Tools" description="Select a tool to see its input schema" />
+              <CardHeader title={t("mcp.tools")} description={t("mcp.tools.description")} />
               <Table>
-                <thead><tr><Th>Name</Th><Th>Description</Th><Th>Access</Th><Th>Scope</Th><Th>Guards</Th></tr></thead>
+                <thead><tr><Th>{t("mcp.col.name")}</Th><Th>{t("mcp.col.description")}</Th><Th>{t("mcp.col.access")}</Th><Th>{t("mcp.col.scope")}</Th><Th>{t("mcp.col.guards")}</Th></tr></thead>
                 <tbody>{r.tools.map((t) => <ToolRow key={t.name} tool={t} />)}</tbody>
               </Table>
             </Card>
@@ -117,8 +121,8 @@ export default function McpToolsPage() {
         )}
       </QueryView>
       <Card className="mt-4">
-        <CardHeader title="Recent tool calls" description="From the audit trail; every call is recorded, including denied ones" />
-        {can(P.auditRead) ? <RecentCalls /> : <EmptyState title="Requires the audit:read permission" description="Administrators can see every MCP tool call here." />}
+        <CardHeader title={t("mcp.calls.title")} description={t("mcp.calls.description")} />
+        {can(P.auditRead) ? <RecentCalls /> : <EmptyState title={t("common.adminOnly")} description={t("mcp.calls.adminOnly")} />}
       </Card>
     </>
   );

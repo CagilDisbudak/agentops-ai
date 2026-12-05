@@ -1,4 +1,6 @@
 import type { ServiceStatus, Topology } from "@/api/types";
+import { useT } from "@/i18n";
+import { SERVICE_STATUS_KEYS } from "@/lib/narrative";
 
 const STATUS_COLOR: Record<ServiceStatus, string> = {
   healthy: "#34d399",
@@ -34,6 +36,7 @@ export function DependencyGraph({ topology, onSelect, selected }: {
   onSelect?: (id: string) => void;
   selected?: string | null;
 }) {
+  const t = useT();
   const layer = layers(topology);
   const nodeIds = new Set([...topology.nodes.map((n) => n.id), ...topology.edges.flatMap((e) => [e.source, e.target])]);
   const byId = new Map(topology.nodes.map((n) => [n.id, n]));
@@ -53,13 +56,13 @@ export function DependencyGraph({ topology, onSelect, selected }: {
     ids.forEach((id, row) => pos.set(id, { x: 10 + col * (W + GX), y: 10 + offset + row * (H + GY) }));
   });
 
-  if (!nodeIds.size) return <p className="py-8 text-center text-xs text-muted">No services registered yet.</p>;
+  if (!nodeIds.size) return <p className="py-8 text-center text-sm text-muted">{t("graph.empty")}</p>;
   return (
     <div className="overflow-x-auto">
-      <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} role="img" aria-label="Service dependency graph">
+      <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} role="img" aria-label={t("graph.label")}>
         <defs>
           <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-            <path d="M0,0 L10,5 L0,10 z" fill="#3a4a66" />
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--color-muted)" />
           </marker>
         </defs>
         {topology.edges.map((e) => {
@@ -72,7 +75,7 @@ export function DependencyGraph({ topology, onSelect, selected }: {
               key={`${e.source}-${e.target}`}
               d={`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2 - 2},${y2}`}
               fill="none"
-              stroke="#3a4a66"
+              stroke="var(--color-muted)"
               strokeWidth={1.4}
               markerEnd="url(#arrow)"
             />
@@ -89,22 +92,22 @@ export function DependencyGraph({ topology, onSelect, selected }: {
               onClick={() => onSelect?.(id)}
               className={onSelect ? "cursor-pointer" : undefined}
               role={onSelect ? "button" : undefined}
-              aria-label={`${id}: ${status}`}
+              aria-label={`${id}: ${t(SERVICE_STATUS_KEYS[status as ServiceStatus] ?? "service.unknown")}`}
             >
               <rect
                 width={W}
                 height={H}
                 rx={10}
-                fill="#0d1422"
-                stroke={selected === id ? "#38bdf8" : "#22304a"}
+                fill="var(--color-surface-1)"
+                stroke={selected === id ? "var(--color-accent)" : "var(--color-border)"}
                 strokeWidth={selected === id ? 2 : 1}
               />
               <circle cx={16} cy={H / 2} r={5} fill={STATUS_COLOR[status]} />
-              <text x={30} y={H / 2 - 4} fill="#e6ebf5" fontSize={12} fontWeight={600}>
+              <text x={30} y={H / 2 - 4} fill="var(--color-fg)" fontSize={12} fontWeight={600}>
                 {(node?.label ?? id).slice(0, 20)}
               </text>
-              <text x={30} y={H / 2 + 12} fill="#8b97ad" fontSize={10}>
-                {node ? `${node.kind} · ${status}` : "external"}
+              <text x={30} y={H / 2 + 12} fill="var(--color-muted)" fontSize={10}>
+                {node ? `${node.kind === "demo" ? t("services.kind.demo") : node.kind === "platform" ? t("services.kind.platform") : node.kind} · ${t(SERVICE_STATUS_KEYS[status as ServiceStatus] ?? "service.unknown")}` : t("graph.external")}
               </text>
             </g>
           );

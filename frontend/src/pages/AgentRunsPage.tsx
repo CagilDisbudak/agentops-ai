@@ -10,18 +10,12 @@ import { Badge, Card, CardHeader, EmptyState, KeyValue, PageHeader, Pagination, 
 import { useLiveInvalidate } from "@/hooks/useLive";
 import { cn } from "@/lib/cn";
 import { formatDateTime, formatDuration, formatNumber, humanize, timeAgo } from "@/lib/format";
+import { type MessageKey, useT } from "@/i18n";
 
 const LIMIT = 20;
 const STATUSES = ["running", "awaiting_approval", "completed", "failed", "timed_out", "cancelled"];
 
-const OUTCOMES: Record<string, string> = {
-  resolved: "Remediated, recovery verified, incident resolved",
-  failed: "Remediation or verification failed; incident marked FAILED",
-  rejected: "Proposed actions rejected or expired; handed back to humans",
-  handed_back: "Approved actions executed; handed back to humans",
-  analysis_only: "Analysis attached; no action proposed",
-  resolved_manually: "Incident was resolved by a human while the run waited",
-};
+const OUTCOMES = ["resolved", "failed", "rejected", "handed_back", "analysis_only", "resolved_manually"];
 
 function StepIcon({ step }: { step: AgentStep }) {
   const Icon = step.kind === "tool_call" ? Wrench : step.kind === "llm_call" ? Brain : CircleDot;
@@ -38,6 +32,7 @@ function StepIcon({ step }: { step: AgentStep }) {
 }
 
 function StepRow({ step }: { step: AgentStep }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const tokens = step.prompt_tokens + step.completion_tokens;
   return (
@@ -48,8 +43,8 @@ function StepRow({ step }: { step: AgentStep }) {
         <span className={cn("text-sm", step.kind === "node" ? "font-medium" : "font-mono text-xs")}>
           {step.kind === "node" ? humanize(step.name) : step.name}
         </span>
-        <Badge tone={step.kind === "tool_call" ? "info" : step.kind === "llm_call" ? "accent" : "neutral"}>{humanize(step.kind)}</Badge>
-        {step.kind !== "node" && <span className="text-[11px] text-muted">in {humanize(step.node)}</span>}
+        <Badge tone={step.kind === "tool_call" ? "info" : step.kind === "llm_call" ? "accent" : "neutral"}>{t(`runs.kind.${step.kind}` as MessageKey)}</Badge>
+        {step.kind !== "node" && <span className="text-xs text-muted">{t("runs.inNode", { node: humanize(step.node) })}</span>}
         <span className="ml-auto text-[11px] tabular-nums text-muted">
           {step.duration_ms} ms{tokens ? ` · ${formatNumber(tokens)} tokens` : ""}
         </span>
@@ -66,6 +61,7 @@ function StepRow({ step }: { step: AgentStep }) {
 }
 
 function RunDetail({ run }: { run: AgentRunDetail }) {
+  const t = useT();
   const result = run.result ?? {};
   return (
     <div className="space-y-4">
@@ -76,39 +72,39 @@ function RunDetail({ run }: { run: AgentRunDetail }) {
               Run for <Link to={`/incidents/${run.incident_id}`} className="font-mono text-accent hover:underline">{run.incident_key ?? "incident"}</Link>
             </span>
           }
-          description={`${run.trigger === "auto" ? "Started automatically" : `Started by ${run.triggered_by}`} · ${formatDateTime(run.started_at)}`}
+          description={`${run.trigger === "auto" ? t("runs.startedAuto") : t("runs.startedBy", { by: run.triggered_by ?? "" })} · ${formatDateTime(run.started_at)}`}
           actions={<RunStatusBadge status={run.status} />}
         />
         <div className="grid gap-6 p-5 md:grid-cols-2">
           <KeyValue
             items={[
-              ["Model", `${run.provider} / ${run.model}`],
-              ["Duration", run.finished_at ? formatDuration(run.duration_seconds) : run.status === "awaiting_approval" ? "paused for approval" : "running"],
-              ["Iterations", String(run.iterations)],
-              ["Tool calls", String(run.tool_calls)],
-              ["Tokens", `${formatNumber(run.prompt_tokens)} prompt + ${formatNumber(run.completion_tokens)} completion${run.tokens_estimated ? " (estimated)" : ""}`],
+              [t("runs.model"), `${run.provider} / ${run.model}`],
+              [t("runs.duration"), run.finished_at ? formatDuration(run.duration_seconds) : run.status === "awaiting_approval" ? t("runs.paused") : t("runs.running")],
+              [t("runs.iterations"), String(run.iterations)],
+              [t("runs.toolCalls"), String(run.tool_calls)],
+              [t("runs.tokens"), t(run.tokens_estimated ? "runs.tokensValueEstimated" : "runs.tokensValue", { prompt: formatNumber(run.prompt_tokens), completion: formatNumber(run.completion_tokens) })],
             ]}
           />
           <div className="space-y-2 text-sm">
             {result.outcome && (
-              <p><span className="text-muted">Outcome: </span>{OUTCOMES[result.outcome] ?? humanize(result.outcome)}</p>
+              <p><span className="text-muted">{t("runs.outcome")} </span>{OUTCOMES.includes(result.outcome) ? t(`runs.outcome.${result.outcome}` as MessageKey) : humanize(result.outcome)}</p>
             )}
             {result.analysis && (
-              <p><span className="text-muted">Root cause: </span>{result.analysis.primary_hypothesis.title} ({Math.round(result.analysis.confidence * 100)}%)</p>
+              <p><span className="text-muted">{t("runs.rootCause")} </span>{result.analysis.primary_hypothesis.title} ({Math.round(result.analysis.confidence * 100)}%)</p>
             )}
             {(result.approvals ?? []).map((a) => (
               <p key={a.id} className="text-xs">
-                <span className="text-muted">Approval </span><span className="font-mono">{a.action}</span>: {a.status}{a.decided_by ? ` by ${a.decided_by}` : ""}
+                <span className="text-muted">{t("runs.approval")} </span><span className="font-mono">{a.action}</span>: {t(`approval.status.${a.status}` as MessageKey)}{a.decided_by ? ` · ${a.decided_by}` : ""}
               </p>
             ))}
             {(result.executions ?? []).map((e) => (
               <p key={e.approval_id} className={cn("text-xs", e.success ? "text-ok" : "text-bad")}>
-                Executed <span className="font-mono">{e.action}</span>: {e.success ? "succeeded" : e.error}
+                {t("runs.executed")} <span className="font-mono">{e.action}</span>: {e.success ? t("runs.succeeded") : e.error}
               </p>
             ))}
             {result.verification && (
               <p className={cn("text-xs", result.verification.verified ? "text-ok" : "text-bad")}>
-                Recovery {result.verification.verified ? "verified" : "not verified"}:{" "}
+                {result.verification.verified ? t("runs.verified") : t("runs.notVerified")}:{" "}
                 {Object.entries(result.verification.services).map(([s, v]) => `${s} ${v.status ?? ""}`).join(", ")}
               </p>
             )}
@@ -117,15 +113,16 @@ function RunDetail({ run }: { run: AgentRunDetail }) {
         </div>
       </Card>
       <Card>
-        <CardHeader title="Execution timeline" description={`${run.steps.length} steps: graph nodes, read-only tool calls through MCP, LLM calls`} />
+        <CardHeader title={t("runs.timeline")} description={t("runs.timeline.description", { n: run.steps.length })} />
         <ol className="space-y-4 p-5">{run.steps.map((s) => <StepRow key={s.seq} step={s} />)}</ol>
-        {run.steps.length === 0 && <EmptyState title="No steps recorded yet" />}
+        {run.steps.length === 0 && <EmptyState title={t("runs.noSteps")} />}
       </Card>
     </div>
   );
 }
 
 export default function AgentRunsPage() {
+  const t = useT();
   const { runId } = useParams();
   const navigate = useNavigate();
   const [status, setStatus] = useState("");
@@ -142,19 +139,19 @@ export default function AgentRunsPage() {
 
   return (
     <>
-      <PageHeader title="Agent runs" description="Every AI investigation with its step-by-step execution, token usage and outcome." />
+      <PageHeader title={t("runs.title")} description={t("runs.description")} />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_1fr]">
         <Card className="h-fit">
           <div className="border-b border-border p-3">
-            <Select aria-label="Status filter" value={status} onChange={(e) => { setStatus(e.target.value); setOffset(0); }}>
-              <option value="">All runs</option>
-              {STATUSES.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
+            <Select aria-label={t("runs.filter")} value={status} onChange={(e) => { setStatus(e.target.value); setOffset(0); }}>
+              <option value="">{t("runs.all")}</option>
+              {STATUSES.map((s) => <option key={s} value={s}>{t(`run.status.${s}` as MessageKey)}</option>)}
             </Select>
           </div>
           <QueryView query={runs} skeleton={<Skeleton className="m-3 h-64" />}>
             {(page) =>
               page.items.length === 0 ? (
-                <EmptyState title="No runs" description="Runs start automatically for new incidents or from an incident page." />
+                <EmptyState title={t("runs.empty")} description={t("runs.emptyHint")} />
               ) : (
                 <>
                   <ul className="divide-y divide-border/60">
@@ -169,7 +166,7 @@ export default function AgentRunsPage() {
                             <RunStatusBadge status={r.status} />
                           </div>
                           <p className="mt-1 text-[11px] text-muted">
-                            {r.trigger} · {r.tool_calls} tools · {formatNumber(r.total_tokens)} tokens · {timeAgo(r.started_at)}
+                            {r.trigger === "auto" ? t("runs.automatic") : t("runs.manualShort")} · {t("runs.stats", { tools: r.tool_calls, tokens: formatNumber(r.total_tokens) })} · {timeAgo(r.started_at)}
                           </p>
                         </button>
                       </li>
@@ -183,7 +180,7 @@ export default function AgentRunsPage() {
         </Card>
         <div>
           {!runId ? (
-            <Card><EmptyState title="Select a run" description="Pick a run on the left to inspect its execution timeline." /></Card>
+            <Card><EmptyState title={t("runs.select")} description={t("runs.selectHint")} /></Card>
           ) : (
             <QueryView query={detail} skeleton={<Skeleton className="h-96" />}>{(run) => <RunDetail run={run} />}</QueryView>
           )}

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, Bot, FileDown, FileText, MessageSquare } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Bot, CheckCircle2, ChevronDown, FileDown, FileText, Hand, MessageSquare, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
@@ -7,126 +7,181 @@ import { agent, approvals, incidents, keys, reports } from "@/api/endpoints";
 import type { Incident, IncidentStatus, RemediationPlan, RootCauseAnalysis } from "@/api/types";
 import { useAuth } from "@/auth/AuthContext";
 import { ApprovalCard } from "@/components/ApprovalCard";
-import { IncidentStatusBadge, RiskBadge, RunStatusBadge, SeverityBadge } from "@/components/badges";
+import { RunStatusBadge, SeverityBadge } from "@/components/badges";
 import {
   Badge,
   Button,
+  Callout,
   Card,
   CardHeader,
+  Collapsible,
   Dialog,
   EmptyState,
   ErrorState,
   Field,
+  InfoTip,
   InlineError,
   KeyValue,
   QueryView,
+  Section,
   Select,
   Skeleton,
   Spinner,
+  Stepper,
   Tabs,
   Textarea,
 } from "@/components/ui";
 import { useLiveInvalidate } from "@/hooks/useLive";
+import { useT } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { formatDateTime, formatDuration, formatTime, humanize, timeAgo } from "@/lib/format";
 import { TRANSITIONS } from "@/lib/incidents";
+import { actionSentence, confidenceWords, evidenceKind, groupEvidence, humanizeActions, incidentSteps, nextStep, riskWords, stageIndex, STATUS_KEYS } from "@/lib/narrative";
 import { P } from "@/lib/permissions";
 
-type Tab = "analysis" | "timeline" | "evidence" | "approvals" | "report" | "runs";
+type Tab = "timeline" | "evidence" | "approvals" | "report" | "runs";
 
-function Confidence({ value, level }: { value: number; level: string }) {
-  const tone = value >= 0.75 ? "bg-ok" : value >= 0.5 ? "bg-warn" : "bg-bad";
+function ConfidenceMeter({ value }: { value: number }) {
+  const t = useT();
+  const words = confidenceWords(value, t);
+  const bar = words.tone === "ok" ? "bg-ok" : words.tone === "warn" ? "bg-warn" : "bg-bad";
   return (
-    <div className="flex items-center gap-3">
-      <div className="h-2 w-40 overflow-hidden rounded-full bg-surface-3">
-        <div className={cn("h-full rounded-full", tone)} style={{ width: `${Math.round(value * 100)}%` }} />
+    <div className="flex flex-wrap items-center gap-3">
+      <Badge tone={words.tone}>{words.label}</Badge>
+      <div className="h-2 w-32 overflow-hidden rounded-full bg-surface-3" aria-hidden>
+        <div className={cn("h-full rounded-full", bar)} style={{ width: `${Math.round(value * 100)}%` }} />
       </div>
-      <span className="text-sm tabular-nums">{Math.round(value * 100)}%</span>
-      <Badge tone="neutral">{level} confidence</Badge>
+      <span className="text-sm text-muted">{t("incident.confidence", { n: Math.round(value * 100) })}</span>
+      <InfoTip text={t("incident.confidence.tip")} />
     </div>
   );
 }
 
-function AnalysisPanel({ analysis, plan }: { analysis: RootCauseAnalysis | null; plan: RemediationPlan | null }) {
+function AnalysisStory({ incident, onInvestigate, investigating }: {
+  incident: Incident;
+  onInvestigate?: () => void;
+  investigating: boolean;
+}) {
+  const t = useT();
+  const analysis = incident.ai_analysis;
   if (!analysis) {
-    return <EmptyState title="No AI analysis yet" description="Start an investigation, or wait for the automatic one on new incidents." />;
-  }
-  return (
-    <div className="grid gap-4 xl:grid-cols-3">
-      <Card className="p-5 xl:col-span-2">
-        <h3 className="text-sm font-semibold">Root cause analysis</h3>
-        {analysis.prompt_injection_detected && (
-          <p className="mt-3 flex items-center gap-2 rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-xs text-warn">
-            <AlertTriangle className="size-4" /> Possible prompt-injection content was found in the analysed data and was treated as untrusted.
+    return (
+      <Card className="p-6 lg:col-span-2">
+        <Section title={t("incident.whatHappened")}>
+          <p>{incident.description || incident.title}</p>
+        </Section>
+        <div className="mt-6 rounded-xl border border-dashed border-border p-5 text-center">
+          <Bot className="mx-auto size-7 text-muted" aria-hidden />
+          <p className="mt-2 text-[15px] font-medium">
+            {incident.status === "INVESTIGATING" ? t("incident.noAnalysis.running") : t("incident.noAnalysis.title")}
           </p>
-        )}
-        <p className="mt-3 text-sm leading-relaxed">{analysis.summary}</p>
-        <div className="mt-4"><Confidence value={analysis.confidence} level={analysis.confidence_level} /></div>
-        <div className="mt-5 rounded-lg border border-accent/30 bg-accent/5 p-4">
-          <p className="text-[11px] font-medium uppercase tracking-wide text-accent">Primary hypothesis</p>
-          <p className="mt-1 text-sm font-medium">{analysis.primary_hypothesis.title}</p>
-          <p className="mt-1 text-sm text-muted">{analysis.primary_hypothesis.description}</p>
+          <p className="mt-1 text-sm text-muted">{t("incident.noAnalysis.body")}</p>
+          {onInvestigate && incident.status !== "INVESTIGATING" && (
+            <Button className="mt-4" variant="primary" icon={<Bot className="size-4" />} loading={investigating} onClick={onInvestigate}>
+              {t("incident.investigate")}
+            </Button>
+          )}
         </div>
-        {analysis.alternative_hypotheses.length > 0 && (
-          <div className="mt-4">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-muted">Alternative explanations</p>
-            <ul className="mt-2 space-y-2">
-              {analysis.alternative_hypotheses.map((h) => (
-                <li key={h.title} className="rounded-md bg-surface-0 px-3 py-2 text-sm">
-                  <span className="font-medium">{h.title}</span>
-                  {h.likelihood !== undefined && <span className="ml-2 text-xs text-muted">likelihood {Math.round(h.likelihood * 100)}%</span>}
-                  <p className="text-xs text-muted">{h.description}</p>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        <div className="mt-4">
-          <p className="text-[11px] font-medium uppercase tracking-wide text-muted">Supporting evidence</p>
-          <ul className="mt-2 space-y-1">
-            {analysis.evidence.map((e) => (
-              <li key={e.evidence_id} className="text-xs">
-                <span className="font-mono text-accent">{e.evidence_id}</span> <span className="text-muted">{e.relevance}</span>
+      </Card>
+    );
+  }
+  const grouped = groupEvidence(analysis.evidence);
+  const topEvidence = grouped.slice(0, 4);
+  const hiddenEvidence = grouped.slice(4).reduce((n, g) => n + g.count, 0);
+  return (
+    <Card className="space-y-7 p-6 lg:col-span-2">
+      {analysis.prompt_injection_detected && (
+        <p className="flex items-start gap-2 rounded-xl border border-warn/40 bg-warn/[0.08] px-4 py-3 text-sm">
+          <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden />
+          <span>{t("incident.injection")}</span>
+        </p>
+      )}
+      <Section title={t("incident.whatHappened")}>
+        <p>{analysis.summary}</p>
+      </Section>
+      <Section title={t("incident.likelyCause")} tip={t("incident.likelyCause.tip")}>
+        <p className="text-lg font-semibold">{analysis.primary_hypothesis.title}</p>
+        <p className="mt-1 text-muted">{analysis.primary_hypothesis.description}</p>
+        <div className="mt-3"><ConfidenceMeter value={analysis.confidence} /></div>
+      </Section>
+      {topEvidence.length > 0 && (
+        <Section title={t("incident.why")} tip={t("incident.why.tip")}>
+          <ul className="space-y-2">
+            {topEvidence.map(({ item, count }) => (
+              <li key={item.evidence_id} className="flex gap-3 rounded-xl bg-surface-0 px-4 py-3">
+                <Badge tone="neutral" className="mt-0.5 shrink-0">{evidenceKind(item.evidence_id, t)}</Badge>
+                <span className="text-[15px]">{item.relevance}</span>
+                {count > 1 && <span className="ml-auto shrink-0 text-sm text-muted">×{count}</span>}
               </li>
             ))}
           </ul>
-        </div>
+          {hiddenEvidence > 0 && <p className="mt-2 text-sm text-muted">{t("incident.moreEvidence", { n: hiddenEvidence })}</p>}
+        </Section>
+      )}
+      {analysis.alternative_hypotheses.length > 0 && (
+        <details className="group rounded-xl border border-border">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+            <ChevronDown className="size-4 text-muted transition-transform group-open:rotate-180" aria-hidden />
+            {t("incident.alternatives", { n: analysis.alternative_hypotheses.length })}
+          </summary>
+          <ul className="space-y-3 border-t border-border px-4 py-3">
+            {analysis.alternative_hypotheses.map((h) => (
+              <li key={h.title} className="text-sm">
+                <span className="font-medium">{h.title}</span>
+                {h.likelihood !== undefined && <span className="ml-2 text-muted">{t("incident.likelihood", { n: Math.round(h.likelihood * 100) })}</span>}
+                <p className="text-muted">{h.description}</p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </Card>
+  );
+}
+
+function ProposedFix({ plan, analysis, resolved }: { plan: RemediationPlan | null; analysis: RootCauseAnalysis | null; resolved: boolean }) {
+  const t = useT();
+  return (
+    <div className="space-y-6">
+      <Card className="p-6">
+        <h2 className="text-base font-semibold">{resolved ? t("incident.fix.appliedTitle") : t("incident.fix.title")}</h2>
+        {!plan || plan.actions.length === 0 ? (
+          <p className="mt-2 text-[15px] text-muted">{t("incident.fix.none")}</p>
+        ) : (
+          <ul className="mt-3 space-y-4">
+            {plan.actions.map((a, i) => {
+              const risk = a.risk_level ? riskWords(a.risk_level, t) : null;
+              return (
+                <li key={i} className="space-y-2">
+                  <p className="text-lg font-semibold text-accent">{actionSentence(a.action, a.parameters, t)}</p>
+                  <p className="text-[15px]">{a.rationale}</p>
+                  <p className="text-sm text-muted"><span className="font-medium text-fg">{t("incident.fix.impact")}</span> {a.expected_impact}</p>
+                  {risk && (
+                    <p className="flex flex-wrap items-center gap-2 text-sm">
+                      <Badge tone={risk.tone}>{risk.label}</Badge>
+                      <span className="text-muted">{risk.explanation}</span>
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {!resolved && (
+          <p className="mt-4 flex items-start gap-2 rounded-xl bg-surface-0 px-3 py-2.5 text-sm text-muted">
+            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden />
+            {t("incident.fix.safety")}
+          </p>
+        )}
       </Card>
-      <div className="space-y-4">
-        <Card className="p-5">
-          <h3 className="text-sm font-semibold">Recommended next steps</h3>
-          <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm">
-            {analysis.recommended_next_steps.map((s) => <li key={s}>{s}</li>)}
+      {analysis && analysis.recommended_next_steps.length > 0 && (
+        <Card className="p-6">
+          <h2 className="text-base font-semibold">{t("incident.nextSteps")}</h2>
+          <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-[15px]">
+            {analysis.recommended_next_steps.map((step) => <li key={step}>{step}</li>)}
           </ol>
-          {analysis.root_cause_service && (
-            <p className="mt-4 text-xs text-muted">Root cause service: <span className="text-fg">{analysis.root_cause_service}</span></p>
-          )}
         </Card>
-        <Card className="p-5">
-          <h3 className="text-sm font-semibold">Proposed remediation</h3>
-          {!plan || plan.actions.length === 0 ? (
-            <p className="mt-3 text-xs text-muted">No state-changing action was proposed.</p>
-          ) : (
-            <>
-              <p className="mt-2 text-xs text-muted">{plan.summary}</p>
-              <ul className="mt-3 space-y-3">
-                {plan.actions.map((a, i) => (
-                  <li key={i} className="rounded-md bg-surface-0 p-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-sm text-accent">{a.action}</span>
-                      <span className="font-mono text-xs text-muted">{JSON.stringify(a.parameters)}</span>
-                      {a.risk_level && <RiskBadge risk={a.risk_level} />}
-                    </div>
-                    <p className="mt-1 text-xs">{a.rationale}</p>
-                    <p className="mt-1 text-xs text-muted">Impact: {a.expected_impact}</p>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-3 text-[11px] text-muted">Every action needs a human approval before it runs.</p>
-            </>
-          )}
-        </Card>
-      </div>
+      )}
     </div>
   );
 }
@@ -147,6 +202,7 @@ const EVENT_TONE: Record<string, string> = {
 
 function TimelinePanel({ incident }: { incident: Incident }) {
   const { can } = useAuth();
+  const t = useT();
   const queryClient = useQueryClient();
   const [comment, setComment] = useState("");
   const timeline = useQuery({ queryKey: keys.timeline(incident.id), queryFn: () => incidents.timeline(incident.id) });
@@ -166,9 +222,9 @@ function TimelinePanel({ incident }: { incident: Incident }) {
               <li key={e.id}>
                 <span className={cn("absolute -left-[5px] mt-1.5 size-2.5 rounded-full", EVENT_TONE[e.type] ?? "bg-muted")} />
                 <div className="flex flex-wrap items-baseline gap-x-3">
-                  <span className="text-sm">{e.message}</span>
+                  <span className="text-[15px]">{e.message}</span>
                 </div>
-                <p className="text-[11px] text-muted">
+                <p className="text-xs text-muted">
                   {humanize(e.type)} · {e.actor} · <span title={formatDateTime(e.occurred_at)}>{formatTime(e.occurred_at)}</span>
                 </p>
               </li>
@@ -178,10 +234,10 @@ function TimelinePanel({ incident }: { incident: Incident }) {
       </QueryView>
       {can(P.incidentsWrite) && (
         <div className="mt-6 space-y-2">
-          <Textarea aria-label="Comment" placeholder="Add a comment to the timeline" value={comment} onChange={(e) => setComment(e.target.value)} />
+          <Textarea aria-label={t("incident.comment")} placeholder={t("incident.comment.placeholder")} value={comment} onChange={(e) => setComment(e.target.value)} />
           <InlineError error={add.error} />
           <Button icon={<MessageSquare className="size-4" />} disabled={!comment.trim()} loading={add.isPending} onClick={() => add.mutate()}>
-            Comment
+            {t("incident.comment")}
           </Button>
         </div>
       )}
@@ -190,13 +246,14 @@ function TimelinePanel({ incident }: { incident: Incident }) {
 }
 
 function EvidencePanel({ incident }: { incident: Incident }) {
+  const t = useT();
   const evidence = useQuery({ queryKey: keys.evidence(incident.id), queryFn: () => incidents.evidence(incident.id) });
   return (
     <Card>
       <QueryView query={evidence}>
         {(items) =>
           items.length === 0 ? (
-            <EmptyState title="No evidence collected" description="Detection attaches the log lines and metric samples that fired its rules." />
+            <EmptyState title={t("incident.evidence.empty")} description={t("incident.evidence.emptyHint")} />
           ) : (
             <ul className="divide-y divide-border/60">
               {items.map((e) => (
@@ -204,7 +261,7 @@ function EvidencePanel({ incident }: { incident: Incident }) {
                   <Badge tone={e.kind === "log" ? "bad" : "info"}>{e.kind}</Badge>
                   <div className="min-w-0 flex-1">
                     <p className="break-all font-mono text-xs">{e.summary}</p>
-                    <p className="mt-0.5 text-[11px] text-muted">{e.service} · {formatDateTime(e.observed_at)}{e.ref_id ? ` · #${e.ref_id}` : ""}</p>
+                    <p className="mt-0.5 text-xs text-muted">{e.service} · {formatDateTime(e.observed_at)}{e.ref_id ? ` · #${e.ref_id}` : ""}</p>
                   </div>
                 </li>
               ))}
@@ -217,6 +274,7 @@ function EvidencePanel({ incident }: { incident: Incident }) {
 }
 
 function ApprovalsPanel({ incident }: { incident: Incident }) {
+  const t = useT();
   const list = useQuery({
     queryKey: keys.approvals({ incident_id: incident.id }),
     queryFn: () => approvals.list({ incident_id: incident.id, limit: 50 }),
@@ -225,7 +283,7 @@ function ApprovalsPanel({ incident }: { incident: Incident }) {
     <QueryView query={list}>
       {(page) =>
         page.items.length === 0 ? (
-          <Card><EmptyState title="No approval requests" description="The agent requests approvals for every action it proposes." /></Card>
+          <Card><EmptyState title={t("incident.approvals.empty")} description={t("incident.approvals.emptyHint")} /></Card>
         ) : (
           <div className="space-y-3">{page.items.map((a) => <ApprovalCard key={a.id} approval={a} showIncident={false} />)}</div>
         )
@@ -236,6 +294,7 @@ function ApprovalsPanel({ incident }: { incident: Incident }) {
 
 function ReportPanel({ incident }: { incident: Incident }) {
   const { can } = useAuth();
+  const t = useT();
   const queryClient = useQueryClient();
   const report = useQuery({ queryKey: keys.report(incident.id), queryFn: () => reports.latest(incident.id), retry: false });
   const generate = useMutation({
@@ -248,13 +307,13 @@ function ReportPanel({ incident }: { incident: Incident }) {
   return (
     <Card>
       <CardHeader
-        title={report.data ? `Report v${report.data.version}` : "Incident report"}
-        description={report.data ? `generated by ${report.data.generated_by} · ${formatDateTime(report.data.generated_at)}` : "Composed only from stored facts"}
+        title={report.data ? t("report.titleVersion", { n: report.data.version }) : t("report.title")}
+        description={report.data ? t("report.generated", { by: report.data.generated_by, at: formatDateTime(report.data.generated_at) }) : t("report.factsOnly")}
         actions={
           <>
             {can(P.incidentsWrite) && (
               <Button size="sm" icon={<FileText className="size-3.5" />} loading={generate.isPending} onClick={() => generate.mutate()}>
-                {report.data ? "Regenerate" : "Generate"}
+                {report.data ? t("report.regenerate") : t("report.generate")}
               </Button>
             )}
             {report.data && (
@@ -271,28 +330,25 @@ function ReportPanel({ incident }: { incident: Incident }) {
         {report.isPending ? (
           <Spinner />
         ) : missing ? (
-          <EmptyState title="No report yet" description="A report is generated automatically when the incident is resolved." />
+          <EmptyState title={t("report.empty")} description={t("report.emptyHint")} />
         ) : report.error ? (
           <ErrorState error={report.error} onRetry={() => report.refetch()} />
         ) : (
-          <div className="space-y-5 text-sm">
-            <section>
-              <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted">Executive summary</h3>
-              <p className="mt-1 leading-relaxed">{String(s.executive_summary ?? "")}</p>
-            </section>
-            <section>
-              <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted">Resolution outcome</h3>
-              <p className="mt-1">{String(s.resolution_outcome ?? "")}</p>
-            </section>
-            <section>
-              <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted">Preventive recommendations</h3>
-              <ul className="mt-1 list-disc pl-5">
+          <div className="space-y-6">
+            <Section title={t("report.summary")}>
+              <p>{humanizeActions(String(s.executive_summary ?? ""), t)}</p>
+            </Section>
+            <Section title={t("report.outcome")}>
+              <p>{humanizeActions(String(s.resolution_outcome ?? ""), t)}</p>
+            </Section>
+            <Section title={t("report.prevention")}>
+              <ul className="list-disc pl-5">
                 {((s.preventive_recommendations as string[] | undefined) ?? []).map((r) => <li key={r}>{r}</li>)}
-                {!((s.preventive_recommendations as string[] | undefined) ?? []).length && <li className="text-muted">None recorded</li>}
+                {!((s.preventive_recommendations as string[] | undefined) ?? []).length && <li className="text-muted">{t("report.noneRecorded")}</li>}
               </ul>
-            </section>
-            <details className="rounded-md border border-border">
-              <summary className="cursor-pointer px-3 py-2 text-xs text-muted">Full Markdown</summary>
+            </Section>
+            <details className="rounded-xl border border-border">
+              <summary className="cursor-pointer px-4 py-2.5 text-sm text-muted">{t("report.fullMarkdown")}</summary>
               <pre className="max-h-[32rem] overflow-auto whitespace-pre-wrap px-4 pb-4 font-mono text-xs">{report.data?.content_markdown}</pre>
             </details>
           </div>
@@ -303,21 +359,22 @@ function ReportPanel({ incident }: { incident: Incident }) {
 }
 
 function RunsPanel({ incident }: { incident: Incident }) {
+  const t = useT();
   const runs = useQuery({ queryKey: keys.runs({ incident_id: incident.id }), queryFn: () => agent.runs({ incident_id: incident.id, limit: 20 }) });
   return (
     <Card>
       <QueryView query={runs}>
         {(page) =>
           page.items.length === 0 ? (
-            <EmptyState title="No agent runs" />
+            <EmptyState title={t("incident.runs.empty")} />
           ) : (
             <ul className="divide-y divide-border/60">
               {page.items.map((r) => (
                 <li key={r.id}>
                   <Link to={`/agent/${r.id}`} className="flex items-center gap-3 px-5 py-3 hover:bg-surface-2">
                     <RunStatusBadge status={r.status} />
-                    <span className="flex-1 text-sm">{r.trigger === "auto" ? "Automatic" : `Manual (${r.triggered_by})`} · {r.provider}/{r.model}</span>
-                    <span className="text-xs text-muted">{r.tool_calls} tools · {r.total_tokens} tokens · {formatDuration(r.duration_seconds)}</span>
+                    <span className="flex-1 text-sm">{r.trigger === "auto" ? t("runs.automatic") : t("runs.manual", { by: r.triggered_by ?? "" })} · {r.provider}/{r.model}</span>
+                    <span className="text-xs text-muted">{t("runs.stats", { tools: r.tool_calls, tokens: r.total_tokens })} · {formatDuration(r.duration_seconds)}</span>
                     <span className="text-xs text-muted">{timeAgo(r.started_at)}</span>
                   </Link>
                 </li>
@@ -332,6 +389,7 @@ function RunsPanel({ incident }: { incident: Incident }) {
 
 function StatusDialog({ incident, target, onClose }: { incident: Incident; target: IncidentStatus; onClose: () => void }) {
   const queryClient = useQueryClient();
+  const t = useT();
   const [text, setText] = useState("");
   const resolving = target === "RESOLVED";
   const update = useMutation({
@@ -347,17 +405,17 @@ function StatusDialog({ incident, target, onClose }: { incident: Incident; targe
     <Dialog
       open
       onClose={onClose}
-      title={`Move ${incident.key} to ${target.replace("_", " ")}`}
+      title={t("incident.status.dialog", { status: t(STATUS_KEYS[target]) })}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" loading={update.isPending} disabled={resolving && !text.trim()} onClick={() => update.mutate()}>Confirm</Button>
+          <Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button>
+          <Button variant="primary" loading={update.isPending} disabled={resolving && !text.trim()} onClick={() => update.mutate()}>{t("common.confirm")}</Button>
         </>
       }
     >
       <div className="space-y-3">
-        {resolving && <p className="text-xs text-muted">Resolving cancels open approvals and generates the incident report.</p>}
-        <Field label={resolving ? "Resolution summary (required)" : "Comment (optional)"}>
+        {resolving && <p className="text-sm text-muted">{t("incident.status.resolveNote")}</p>}
+        <Field label={resolving ? t("incident.status.summary") : t("common.commentOptional")}>
           {(id) => <Textarea id={id} value={text} onChange={(e) => setText(e.target.value)} />}
         </Field>
         <InlineError error={update.error} />
@@ -370,7 +428,8 @@ export default function IncidentDetailPage() {
   const { ref = "" } = useParams();
   const navigate = useNavigate();
   const { can } = useAuth();
-  const [tab, setTab] = useState<Tab>("analysis");
+  const t = useT();
+  const [tab, setTab] = useState<Tab>("timeline");
   const [target, setTarget] = useState<IncidentStatus | null>(null);
   useLiveInvalidate(["incidents", "approvals", "agent"], [
     keys.incident(ref),
@@ -380,6 +439,12 @@ export default function IncidentDetailPage() {
     ["reports"],
   ]);
   const incident = useQuery({ queryKey: keys.incident(ref), queryFn: () => incidents.get(ref) });
+  const incidentId = incident.data?.id;
+  const pending = useQuery({
+    queryKey: keys.approvals({ incident_id: incidentId, status: "pending" }),
+    queryFn: () => approvals.list({ incident_id: incidentId, status: "pending", limit: 10 }),
+    enabled: !!incidentId,
+  });
   const investigate = useMutation({
     mutationFn: (id: string) => agent.start(id),
     onSuccess: (run) => navigate(`/agent/${run.id}`),
@@ -389,69 +454,105 @@ export default function IncidentDetailPage() {
   if (incident.error || !incident.data) return <ErrorState error={incident.error} onRetry={() => incident.refetch()} />;
   const i = incident.data;
   const transitions = TRANSITIONS[i.status];
+  const pendingApprovals = pending.data?.items ?? [];
+  const step = nextStep(i, t, { canDecide: can(P.approvalsDecide), hasPendingApproval: pendingApprovals.length > 0 });
+  const canInvestigate = can(P.agentRun) && i.status !== "RESOLVED" && i.status !== "INVESTIGATING";
+  const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   return (
     <>
-      <Link to="/incidents" className="mb-4 inline-flex items-center gap-1 text-xs text-muted hover:text-fg">
-        <ArrowLeft className="size-3.5" /> Incidents
+      <Link to="/incidents" className="mb-5 inline-flex items-center gap-1 text-sm text-muted hover:text-fg">
+        <ArrowLeft className="size-4" /> {t("incident.back")}
       </Link>
-      <Card className="mb-4 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-sm text-muted">{i.key}</span>
-              <SeverityBadge severity={i.severity} />
-              <IncidentStatusBadge status={i.status} />
-            </div>
-            <h1 className="mt-2 text-lg font-semibold">{i.title}</h1>
-            {i.description && <p className="mt-1 max-w-3xl text-sm text-muted">{i.description}</p>}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {can(P.agentRun) && i.status !== "RESOLVED" && (
-              <Button variant="primary" icon={<Bot className="size-4" />} loading={investigate.isPending} onClick={() => investigate.mutate(i.id)}>
-                Investigate with AI
+      <div className="mb-6">
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
+          <SeverityBadge severity={i.severity} />
+          <span>{t("incident.affects", { services: i.affected_services.join(", ") || "–" })}</span>
+          <span aria-hidden>·</span>
+          <span title={formatDateTime(i.created_at)}>{t("incident.detected", { when: timeAgo(i.created_at) })}</span>
+          <span aria-hidden>·</span>
+          <span className="font-mono text-xs">{i.key}</span>
+        </div>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight">{i.title}</h1>
+      </div>
+
+      <Card className="mb-6 p-6">
+        <Stepper steps={incidentSteps(t)} current={stageIndex(i.status)} failed={i.status === "FAILED"} />
+      </Card>
+
+      <Callout
+        className="mb-6"
+        tone={step.tone}
+        icon={step.tone === "ok" ? <CheckCircle2 className="size-5" /> : step.tone === "bad" ? <AlertTriangle className="size-5" /> : step.action === "decide" ? <Hand className="size-5" /> : <Bot className="size-5" />}
+        title={step.title}
+        actions={
+          <>
+            {step.action === "decide" && <Button size="lg" variant="primary" onClick={() => scrollTo("decision")}>{t("next.decide.action")}</Button>}
+            {step.action === "investigate" && canInvestigate && (
+              <Button size="lg" variant="primary" icon={<Bot className="size-4" />} loading={investigate.isPending} onClick={() => investigate.mutate(i.id)}>
+                {t("incident.investigate")}
               </Button>
             )}
+            {step.action === "report" && (
+              <Button size="lg" icon={<FileText className="size-4" />} onClick={() => { setTab("report"); scrollTo("technical"); }}>{t("next.resolved.action")}</Button>
+            )}
+          </>
+        }
+      >
+        {step.body}
+      </Callout>
+      <InlineError error={investigate.error} />
+
+      {pendingApprovals.length > 0 && (
+        <div id="decision" className="mb-6 scroll-mt-6 space-y-4">
+          {pendingApprovals.map((a) => <ApprovalCard key={a.id} approval={a} showIncident={false} />)}
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <AnalysisStory incident={i} onInvestigate={canInvestigate ? () => investigate.mutate(i.id) : undefined} investigating={investigate.isPending} />
+        <ProposedFix plan={i.suggested_remediation} analysis={i.ai_analysis} resolved={i.status === "RESOLVED"} />
+      </div>
+
+      <div id="technical" className="mt-8 scroll-mt-6">
+        <Collapsible title={t("incident.technical")} hint={t("incident.technical.hint")} defaultOpen={i.status === "RESOLVED"}>
+          <div className="mb-5 grid gap-4 md:grid-cols-2">
+            <KeyValue
+              items={[
+                [t("incident.facts.detectedBy"), i.rule_id ? t("incident.facts.rule", { rule: humanize(i.rule_id) }) : t("incident.facts.manual", { by: i.created_by ?? "?" })],
+                [t("incident.facts.created"), formatDateTime(i.created_at)],
+                [t("incident.facts.signals"), t("incident.facts.signalsValue", { n: i.occurrence_count, when: timeAgo(i.last_occurrence_at) })],
+                [t("incident.facts.status"), t(STATUS_KEYS[i.status])],
+              ]}
+            />
             {can(P.incidentsWrite) && transitions.length > 0 && (
-              <Select aria-label="Change status" className="w-44" value="" onChange={(e) => e.target.value && setTarget(e.target.value as IncidentStatus)}>
-                <option value="">Change status…</option>
-                {transitions.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
-              </Select>
+              <div className="md:justify-self-end">
+                <Select aria-label={t("incident.status.change")} className="w-64" value="" onChange={(e) => e.target.value && setTarget(e.target.value as IncidentStatus)}>
+                  <option value="">{t("incident.status.change")}</option>
+                  {transitions.map((st) => <option key={st} value={st}>{t(STATUS_KEYS[st])}</option>)}
+                </Select>
+              </div>
             )}
           </div>
-        </div>
-        <InlineError error={investigate.error} />
-        <div className="mt-5">
-          <KeyValue
+          <Tabs<Tab>
+            value={tab}
+            onChange={setTab}
             items={[
-              ["Affected services", i.affected_services.join(", ") || "–"],
-              ["Detected by", i.rule_id ? `rule ${i.rule_id}` : `manual report by ${i.created_by ?? "unknown"}`],
-              ["Created", `${formatDateTime(i.created_at)} (${timeAgo(i.created_at)})`],
-              ["Signals", `${i.occurrence_count} · last ${timeAgo(i.last_occurrence_at)}`],
-              ...(i.resolved_at ? ([["Resolved", `${formatDateTime(i.resolved_at)} — ${i.resolution_summary ?? ""}`]] as [string, string][]) : []),
+              { value: "timeline", label: t("incident.tab.timeline") },
+              { value: "evidence", label: t("incident.tab.evidence") },
+              { value: "approvals", label: t("incident.tab.approvals") },
+              { value: "report", label: t("incident.tab.report") },
+              { value: "runs", label: t("incident.tab.runs") },
             ]}
           />
-        </div>
-      </Card>
-      <Tabs<Tab>
-        value={tab}
-        onChange={setTab}
-        items={[
-          { value: "analysis", label: "AI analysis" },
-          { value: "timeline", label: "Timeline" },
-          { value: "evidence", label: "Evidence" },
-          { value: "approvals", label: "Approvals" },
-          { value: "report", label: "Report" },
-          { value: "runs", label: "Agent runs" },
-        ]}
-      />
-      <div className="mt-4">
-        {tab === "analysis" && <AnalysisPanel analysis={i.ai_analysis} plan={i.suggested_remediation} />}
-        {tab === "timeline" && <TimelinePanel incident={i} />}
-        {tab === "evidence" && <EvidencePanel incident={i} />}
-        {tab === "approvals" && <ApprovalsPanel incident={i} />}
-        {tab === "report" && <ReportPanel incident={i} />}
-        {tab === "runs" && <RunsPanel incident={i} />}
+          <div className="mt-4">
+            {tab === "timeline" && <TimelinePanel incident={i} />}
+            {tab === "evidence" && <EvidencePanel incident={i} />}
+            {tab === "approvals" && <ApprovalsPanel incident={i} />}
+            {tab === "report" && <ReportPanel incident={i} />}
+            {tab === "runs" && <RunsPanel incident={i} />}
+          </div>
+        </Collapsible>
       </div>
       {target && <StatusDialog incident={i} target={target} onClose={() => setTarget(null)} />}
     </>

@@ -7,6 +7,8 @@ import { createRoot } from "react-dom/client";
 import { ApiError } from "@/api/client";
 import { App } from "@/App";
 import { AuthProvider } from "@/auth/AuthContext";
+import { I18nProvider } from "@/i18n";
+import { ThemeProvider } from "@/theme";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,10 +23,14 @@ const queryClient = new QueryClient({
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <App />
-      </AuthProvider>
-    </QueryClientProvider>
+    <I18nProvider>
+      <ThemeProvider>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <App />
+          </AuthProvider>
+        </QueryClientProvider>
+      </ThemeProvider>
+    </I18nProvider>
   </StrictMode>,
 );

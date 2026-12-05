@@ -7,78 +7,105 @@ import {
   CheckCheck,
   ClipboardCheck,
   LayoutDashboard,
+  Languages,
   LogOut,
   type LucideIcon,
   Menu,
+  Moon,
   ScrollText,
   Server,
   Settings,
   ShieldCheck,
   Siren,
+  Sun,
   Wrench,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router";
 
-import { keys, notifications as notificationsApi } from "@/api/endpoints";
+import { approvals, keys, notifications as notificationsApi } from "@/api/endpoints";
 import type { Notification } from "@/api/types";
 import { useAuth } from "@/auth/AuthContext";
-import { Badge, Dot } from "@/components/ui";
+import { Dot } from "@/components/ui";
 import { severityTone } from "@/components/badges";
 import { socket } from "@/hooks/socket";
-import { useChannel, useSocketState } from "@/hooks/useLive";
+import { useChannel, useLiveInvalidate, useSocketState } from "@/hooks/useLive";
+import { LANGUAGES, type MessageKey, useI18n, useT } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { timeAgo } from "@/lib/format";
 import { P } from "@/lib/permissions";
+import { useTheme } from "@/theme";
 
 interface NavItem {
   to: string;
-  label: string;
+  label: MessageKey;
+  hint: MessageKey;
   icon: LucideIcon;
   permission?: string;
+  badge?: "pendingApprovals";
 }
 
-const NAV: { section: string; items: NavItem[] }[] = [
+const NAV: { section: MessageKey; items: NavItem[] }[] = [
   {
-    section: "Observe",
+    section: "nav.section.respond",
     items: [
-      { to: "/", label: "Overview", icon: LayoutDashboard },
-      { to: "/logs", label: "Live logs", icon: ScrollText },
-      { to: "/services", label: "Services", icon: Server },
+      { to: "/", label: "nav.home", hint: "nav.home.hint", icon: LayoutDashboard },
+      { to: "/incidents", label: "nav.incidents", hint: "nav.incidents.hint", icon: Siren },
+      { to: "/approvals", label: "nav.decisions", hint: "nav.decisions.hint", icon: ClipboardCheck, badge: "pendingApprovals" },
     ],
   },
   {
-    section: "Respond",
+    section: "nav.section.observe",
     items: [
-      { to: "/incidents", label: "Incidents", icon: Siren },
-      { to: "/approvals", label: "Approval center", icon: ClipboardCheck },
-      { to: "/agent", label: "Agent runs", icon: Bot },
+      { to: "/services", label: "nav.services", hint: "nav.services.hint", icon: Server },
+      { to: "/logs", label: "nav.logs", hint: "nav.logs.hint", icon: ScrollText },
     ],
   },
   {
-    section: "Platform",
+    section: "nav.section.ai",
     items: [
-      { to: "/knowledge", label: "Knowledge base", icon: BookOpen },
-      { to: "/mcp", label: "MCP tools", icon: Wrench },
-      { to: "/audit", label: "Audit log", icon: ShieldCheck, permission: P.auditRead },
-      { to: "/settings", label: "Settings", icon: Settings },
+      { to: "/agent", label: "nav.agent", hint: "nav.agent.hint", icon: Bot },
+      { to: "/knowledge", label: "nav.knowledge", hint: "nav.knowledge.hint", icon: BookOpen },
+      { to: "/mcp", label: "nav.tools", hint: "nav.tools.hint", icon: Wrench },
+    ],
+  },
+  {
+    section: "nav.section.admin",
+    items: [
+      { to: "/audit", label: "nav.audit", hint: "nav.audit.hint", icon: ShieldCheck, permission: P.auditRead },
+      { to: "/settings", label: "nav.settings", hint: "nav.settings.hint", icon: Settings },
     ],
   },
 ];
 
+function usePendingApprovals(): number {
+  useLiveInvalidate(["approvals"], [["approvals", "pending-count"]]);
+  const pending = useQuery({
+    queryKey: ["approvals", "pending-count"],
+    queryFn: () => approvals.list({ status: "pending", limit: 1 }),
+    refetchInterval: 30_000,
+  });
+  return pending.data?.total ?? 0;
+}
+
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { can } = useAuth();
+  const t = useT();
+  const pending = usePendingApprovals();
   return (
-    <nav className="flex h-full flex-col gap-6 px-3 py-5" aria-label="Main">
-      <Link to="/" className="flex items-center gap-2 px-2" onClick={onNavigate}>
-        <span className="flex size-8 items-center justify-center rounded-lg bg-accent/15 text-accent">
-          <Activity className="size-4" />
+    <nav className="flex h-full flex-col gap-6 overflow-y-auto px-3 py-5" aria-label={t("nav.main")}>
+      <Link to="/" className="flex items-center gap-2.5 px-2" onClick={onNavigate}>
+        <span className="flex size-9 items-center justify-center rounded-xl bg-accent-strong text-white shadow-sm">
+          <Activity className="size-5" />
         </span>
-        <span className="text-sm font-semibold tracking-tight">AgentOps</span>
+        <span>
+          <span className="block text-base font-semibold tracking-tight">AgentOps</span>
+          <span className="block text-xs text-muted">{t("app.tagline")}</span>
+        </span>
       </Link>
       {NAV.map((group) => (
-        <div key={group.section} className="space-y-1">
-          <p className="px-2 text-[10px] font-semibold uppercase tracking-widest text-muted/70">{group.section}</p>
+        <div key={group.section} className="space-y-0.5">
+          <p className="px-2 pb-1 text-xs font-medium text-muted">{t(group.section)}</p>
           {group.items
             .filter((item) => !item.permission || can(item.permission))
             .map((item) => (
@@ -87,15 +114,21 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                 to={item.to}
                 end={item.to === "/"}
                 onClick={onNavigate}
+                title={t(item.hint)}
                 className={({ isActive }) =>
                   cn(
-                    "flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors",
-                    isActive ? "bg-surface-3 text-fg" : "text-muted hover:bg-surface-2 hover:text-fg",
+                    "flex items-center gap-3 rounded-lg px-2.5 py-2 text-[15px] transition-colors",
+                    isActive ? "bg-accent/10 font-medium text-accent" : "text-fg/80 hover:bg-surface-2 hover:text-fg",
                   )
                 }
               >
-                <item.icon className="size-4" aria-hidden />
-                {item.label}
+                <item.icon className="size-[18px]" aria-hidden />
+                <span className="flex-1">{t(item.label)}</span>
+                {item.badge === "pendingApprovals" && pending > 0 && (
+                  <span className="rounded-full bg-warn px-2 py-0.5 text-xs font-semibold text-white" aria-label={t("nav.pendingBadge", { n: pending })}>
+                    {pending}
+                  </span>
+                )}
               </NavLink>
             ))}
         </div>
@@ -104,12 +137,44 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+function LanguageSwitch() {
+  const { language, setLanguage, t } = useI18n();
+  return (
+    <label className="flex items-center gap-1.5 rounded-lg border border-border bg-surface-1 px-2 text-sm text-muted">
+      <Languages className="hidden size-4 sm:block" aria-hidden />
+      <span className="sr-only">{t("header.language")}</span>
+      <select
+        value={language}
+        onChange={(e) => setLanguage(e.target.value as typeof language)}
+        className="h-8 bg-transparent pr-1 text-sm text-fg focus:outline-none"
+        aria-label={t("header.language")}
+      >
+        {LANGUAGES.map((l) => (
+          <option key={l.value} value={l.value}>{l.label}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function ThemeToggle() {
+  const { theme, toggle } = useTheme();
+  const t = useT();
+  const label = theme === "light" ? t("header.darkMode") : t("header.lightMode");
+  return (
+    <button onClick={toggle} className="rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-fg" aria-label={label} title={label}>
+      {theme === "light" ? <Moon className="size-[18px]" /> : <Sun className="size-[18px]" />}
+    </button>
+  );
+}
+
 function LiveIndicator() {
   const state = useSocketState();
+  const t = useT();
   const tone = state === "open" ? "ok" : state === "connecting" ? "warn" : "bad";
-  const label = state === "open" ? "Live" : state === "connecting" ? "Connecting" : "Offline";
+  const label = state === "open" ? t("header.live") : state === "connecting" ? t("header.connecting") : t("header.offline");
   return (
-    <span className="hidden items-center gap-1.5 text-xs text-muted sm:flex" title={`Real-time updates: ${label}`}>
+    <span className="hidden items-center gap-1.5 text-sm text-muted sm:flex" title={t("header.liveHint")}>
       <Dot tone={tone} />
       {label}
     </span>
@@ -119,6 +184,7 @@ function LiveIndicator() {
 function NotificationBell() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const t = useT();
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const inbox = useQuery({ queryKey: keys.notifications, queryFn: () => notificationsApi.inbox({ limit: 15 }) });
@@ -146,10 +212,10 @@ function NotificationBell() {
     <div className="relative" ref={panel}>
       <button
         onClick={() => setOpen((v) => !v)}
-        className="relative rounded-md p-2 text-muted hover:bg-surface-2 hover:text-fg"
-        aria-label={`Notifications (${unread} unread)`}
+        className="relative rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-fg"
+        aria-label={t("header.notifications", { n: unread })}
       >
-        <Bell className="size-4" />
+        <Bell className="size-[18px]" />
         {unread > 0 && (
           <span className="absolute -right-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-bad px-1 text-[10px] font-semibold text-white">
             {unread > 99 ? "99+" : unread}
@@ -159,18 +225,18 @@ function NotificationBell() {
       {open && (
         <div className="absolute right-0 z-40 mt-2 w-96 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border bg-surface-1 shadow-2xl">
           <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
-            <span className="text-sm font-semibold">Notifications</span>
+            <span className="text-sm font-semibold">{t("header.notificationsTitle")}</span>
             <button
               className="flex items-center gap-1 text-xs text-muted hover:text-fg disabled:opacity-40"
               disabled={unread === 0 || markAll.isPending}
               onClick={() => markAll.mutate()}
             >
-              <CheckCheck className="size-3.5" /> Mark all read
+              <CheckCheck className="size-3.5" /> {t("header.markAllRead")}
             </button>
           </div>
           <ul className="max-h-96 overflow-y-auto">
-            {inbox.data?.items.length === 0 && <li className="px-4 py-8 text-center text-xs text-muted">No notifications yet.</li>}
-            {inbox.error && <li className="px-4 py-6 text-center text-xs text-bad">Notifications are unavailable.</li>}
+            {inbox.data?.items.length === 0 && <li className="px-4 py-8 text-center text-sm text-muted">{t("header.noNotifications")}</li>}
+            {inbox.error && <li className="px-4 py-6 text-center text-sm text-bad">{t("header.notificationsUnavailable")}</li>}
             {inbox.data?.items.map((n) => (
               <li key={n.id}>
                 <button
@@ -201,16 +267,16 @@ function NotificationBell() {
 
 function UserMenu() {
   const { user, logout } = useAuth();
+  const t = useT();
   if (!user) return null;
   return (
     <div className="flex items-center gap-3">
       <div className="hidden text-right sm:block">
-        <div className="text-xs font-medium text-fg">{user.full_name || user.email}</div>
-        <div className="text-[11px] text-muted">{user.email}</div>
+        <div className="text-sm font-medium text-fg">{user.full_name || user.email}</div>
+        <div className="text-xs text-muted">{t(`role.${user.role}` as MessageKey)}</div>
       </div>
-      <Badge tone={user.role === "admin" ? "accent" : user.role === "engineer" ? "info" : "neutral"}>{user.role}</Badge>
-      <button onClick={() => void logout()} className="rounded-md p-2 text-muted hover:bg-surface-2 hover:text-fg" aria-label="Sign out">
-        <LogOut className="size-4" />
+      <button onClick={() => void logout()} className="rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-fg" aria-label={t("header.signOut")} title={t("header.signOut")}>
+        <LogOut className="size-[18px]" />
       </button>
     </div>
   );
@@ -218,35 +284,38 @@ function UserMenu() {
 
 export function AppShell({ children }: { children?: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const t = useT();
   useEffect(() => {
     socket.start();
     return () => socket.stop();
   }, []);
   return (
     <div className="flex h-full">
-      <aside className="hidden w-60 shrink-0 border-r border-border bg-surface-1 lg:block">
+      <aside className="hidden w-64 shrink-0 border-r border-border bg-surface-1 lg:block">
         <Sidebar />
       </aside>
       {mobileOpen && (
         <div className="fixed inset-0 z-40 lg:hidden">
-          <div className="absolute inset-0 bg-black/60" onClick={() => setMobileOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-64 border-r border-border bg-surface-1">
+          <div className="absolute inset-0 bg-slate-900/50" onClick={() => setMobileOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 w-72 border-r border-border bg-surface-1">
             <Sidebar onNavigate={() => setMobileOpen(false)} />
           </aside>
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-surface-1/60 px-4 backdrop-blur">
-          <button className="rounded-md p-2 text-muted hover:text-fg lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu">
+        <header className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-1/80 px-4 backdrop-blur sm:gap-3 sm:px-6">
+          <button className="rounded-md p-2 text-muted hover:text-fg lg:hidden" onClick={() => setMobileOpen(true)} aria-label={t("header.openMenu")}>
             <Menu className="size-5" />
           </button>
           <div className="flex-1" />
           <LiveIndicator />
+          <LanguageSwitch />
+          <ThemeToggle />
           <NotificationBell />
           <UserMenu />
         </header>
-        <main className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8">
-          <div className="mx-auto max-w-7xl">{children ?? <Outlet />}</div>
+        <main className="min-h-0 flex-1 overflow-y-auto px-4 py-8 sm:px-10">
+          <div className="mx-auto max-w-6xl">{children ?? <Outlet />}</div>
         </main>
       </div>
     </div>

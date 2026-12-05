@@ -6,13 +6,47 @@
 
 [English](README.md) · [Türkçe](README.tr.md)
 
-![AgentOps dashboard](docs/images/readme/overview.png)
+![AgentOps home page](docs/images/readme/home.png)
 
 </div>
 
-AgentOps watches a fleet of microservices, notices when something breaks, lets an AI agent work out *why*, proposes a
-fix, waits for a human to approve it, applies it safely and checks that the service really recovered. Everything runs
-locally with one command and works fully offline with a deterministic mock LLM — or with OpenAI, LM Studio or Ollama.
+## What is AgentOps?
+
+**AgentOps is an AI assistant for keeping online services running.** When one of your services breaks, it notices
+within seconds, finds out *why*, explains it in plain words and proposes a fix. A person approves the fix with one
+click; AgentOps applies it safely and checks that the service has really recovered.
+
+- **The problem:** when something fails in production, engineers lose precious minutes digging through logs and charts
+  across many services to find the cause — often at night, under pressure.
+- **What AgentOps does:** it watches logs and measurements of every service, opens an incident when a rule detects a
+  problem, and lets an AI agent collect the evidence (logs, metrics, past incidents, runbooks) and reason about the
+  root cause.
+- **Why it is safe:** the AI can only *read*. Anything that changes a running system (restart, scale, open an issue)
+  is a proposal that runs only after a human approves it, only once, and only on an allowlisted set of services.
+  The AI may only cite evidence it actually collected, and every step is recorded.
+
+A concrete example: the payment service loses its database connection → AgentOps opens an incident a second later →
+the AI reports "payment-service cannot connect to its database (very likely)" with the failing log lines as proof and
+proposes "Restart payment-service" → an engineer clicks **Approve** → the service is restarted, recovery is verified,
+the incident is closed and a report is written. Typically in under a minute.
+
+Everything runs on your machine with one command, fully offline with a built-in demo model, or with OpenAI,
+LM Studio or Ollama.
+
+## Technology stack
+
+| Area | Technologies |
+|---|---|
+| Backend services | Python 3.12, FastAPI, Pydantic, SQLAlchemy (async), Alembic, uv |
+| AI agent | LangGraph (stateful workflow with human-in-the-loop pauses), LangChain, OpenAI-compatible APIs (OpenAI, LM Studio, Ollama), built-in deterministic model for offline use |
+| Knowledge base (RAG) | Qdrant vector database, document chunking and embeddings, PDF and Markdown ingestion, GitHub import |
+| Tool access | Model Context Protocol (MCP, official Python SDK) over Streamable HTTP and stdio |
+| Data and messaging | PostgreSQL 16, Redis, Apache Kafka (KRaft) |
+| Observability | Prometheus, Grafana, structured JSON logs, W3C trace context |
+| Dashboard | React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query, React Router, Recharts; English and Turkish, light and dark theme |
+| Security | JWT (RS256) with rotating refresh tokens, Argon2id, role-based access control, encrypted secrets, audit trail, prompt-injection defences |
+| Deployment | Docker Compose, Kubernetes (Kustomize, RBAC, network policies, Pod Security), nginx |
+| Quality | pytest (≈450 tests, 91 % coverage), mypy (strict), Ruff, Vitest + Testing Library, Playwright for screenshots |
 
 > **Status:** all eight phases are complete: backend, AI agent, RAG, MCP, approvals, notifications, dashboard,
 > Kubernetes, security review and tests. The full loop is verified on Docker Compose and on Kubernetes (kind).
@@ -20,7 +54,8 @@ locally with one command and works fully offline with a deterministic mock LLM �
 
 ## Contents
 
-- [What it does](#what-it-does)
+- [What is AgentOps?](#what-is-agentops) · [Technology stack](#technology-stack)
+- [How it works](#how-it-works)
 - [A tour of the dashboard](#a-tour-of-the-dashboard)
 - [Quick start](#quick-start)
 - [Walkthrough: from fault to resolved incident](#walkthrough-from-fault-to-resolved-incident)
@@ -34,7 +69,7 @@ locally with one command and works fully offline with a deterministic mock LLM �
 - [Configuration](#configuration)
 - [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](#license)
 
-## What it does
+## How it works
 
 ```mermaid
 flowchart LR
@@ -62,72 +97,78 @@ flowchart LR
 
 ## A tour of the dashboard
 
-### Overview
-KPIs for active incidents, healthy and failed services, MTTD, MTTR, error rate, latency, agent executions and LLM token
-usage; per-service error rates, log volume, token consumption and the dependency graph — all live over WebSocket.
-The bell collects in-app notifications for incidents, approvals and remediations.
+The dashboard is written for two readers at once: someone who has never seen the platform should understand in a
+minute what is going on and whether anything needs them, and an engineer finds every technical detail one click
+away. It speaks **English and Turkish** (switch in the header), has a **light and a dark theme**, and works on phones.
 
-![Overview with notifications](docs/images/readme/overview-notifications.png)
+### Home: is everything OK?
+One sentence at the top answers that question, with the single action that matters right now — here, a decision
+waiting for you. Below: how AgentOps works in four steps, the active problems with their progress, and the health of
+the customer-facing services. Charts and engineering numbers sit in a collapsed *Technical details* section, and terms
+such as MTTR have plain-language explanations.
 
-### Services and fault simulation
-Health, status reasons and metric time series per service, the dependency graph, and a fault panel that injects real
-failures (database outage, HTTP 500s, latency, crash, CPU saturation, stalled Kafka consumer).
+![Home page](docs/images/readme/home-notifications.png)
 
-![Services](docs/images/readme/services.png)
+### An incident, told as a story
+Every incident shows where it stands (Detected → AI investigating → Your decision → Fixing → Resolved) and what
+happens next. When the AI proposes a fix, the decision is right there: what it wants to do in one sentence ("Restart
+payment-service"), why, what will happen, and the risk explained.
 
-### Live log explorer
-Search by text, service and level with cursor paging, while new lines stream in as they are ingested. Rows expand to
-trace ids, stack traces and structured attributes.
+![Incident waiting for a decision](docs/images/readme/incident-decision.png)
 
-![Live logs](docs/images/readme/logs.png)
+Below it, the analysis in plain words: what happened, the most likely cause with the AI's confidence ("Very likely"),
+the evidence behind it, other possible explanations, and the proposed fix. Evidence IDs, the timeline and raw data
+are in the collapsed technical details.
 
-### Incidents and AI analysis
-The root cause analysis with confidence, the primary hypothesis, alternative explanations, cited evidence and the
-proposed remediation; the incident timeline records every signal, decision and action.
+![Incident analysis](docs/images/readme/incident-story.png)
 
-<p>
-  <img src="docs/images/readme/incident-analysis.png" alt="AI root cause analysis" width="49%">
-  <img src="docs/images/readme/incident-timeline.png" alt="Incident timeline" width="49%">
-</p>
-
-### Approval center
-Nothing that changes a running system happens without a decision here: the action and its exact parameters, the
-agent's reasoning, expected impact, risk and supporting evidence, with approve and reject.
+### Deciding
+Approving explains exactly what the approval allows: this one action, once, followed by a recovery check. After the
+fix the incident shows as resolved, with the report one click away.
 
 <p>
-  <img src="docs/images/readme/approvals.png" alt="Approval center" width="49%">
   <img src="docs/images/readme/approve-dialog.png" alt="Approve dialog" width="49%">
+  <img src="docs/images/readme/incident-resolved.png" alt="Resolved incident" width="49%">
 </p>
 
-### Agent execution timeline
-Every investigation step by step — graph nodes, tool calls through MCP and LLM calls with inputs, outputs, durations
-and tokens — continuing across the pause for approval, with the execution and verification result.
+### Decisions, report and AI activity
+The *Decisions* page lists every fix the AI wants to apply; the incident report is written from recorded facts only
+(Markdown or PDF); *AI activity* shows each investigation step by step — what the AI looked at, through which tool,
+and what it concluded.
 
-![Agent execution timeline](docs/images/readme/agent-run.png)
+<p>
+  <img src="docs/images/readme/decisions.png" alt="Decisions" width="49%">
+  <img src="docs/images/readme/report.png" alt="Incident report" width="49%">
+</p>
 
-### Incident reports
-Generated on every resolution from stored facts only: executive summary, timeline, root cause, evidence, remediation,
-outcome and preventive recommendations; downloadable as Markdown or PDF.
+![AI activity](docs/images/readme/agent-run.png)
 
-![Incident report](docs/images/readme/report.png)
+### Services, logs and fault simulation
+Health and measurements of every service, with a panel to break a demo service on purpose (database outage, failing
+requests, slow responses, crash, CPU overload, stuck message processing) and watch AgentOps react. *Live logs* streams
+and searches every log line.
 
-### Knowledge base, MCP tools, audit and settings
-Upload and index runbooks, PDFs and repository docs and ask grounded questions with citations; inspect the MCP tool
-registry and every tool call; search the audit trail; tune detection rules, notification channels and users.
+<p>
+  <img src="docs/images/readme/services.png" alt="Services and fault simulation" width="49%">
+  <img src="docs/images/readme/logs.png" alt="Live logs" width="49%">
+</p>
+
+### Knowledge base, AI tools, audit and settings
+Upload runbooks and repository docs and ask questions answered with citations; see what the AI is allowed to look at
+and do (MCP tools) and every call it made; search the audit log; tune detection rules, notification channels, users
+and the AI provider.
 
 <p>
   <img src="docs/images/readme/knowledge.png" alt="Knowledge base" width="49%">
-  <img src="docs/images/readme/mcp.png" alt="MCP tool registry" width="49%">
+  <img src="docs/images/readme/mcp.png" alt="AI tools" width="49%">
 </p>
 <p>
   <img src="docs/images/readme/audit.png" alt="Audit log" width="49%">
   <img src="docs/images/readme/rules.png" alt="Detection rules" width="49%">
 </p>
 
-### Works on mobile
-The layout adapts down to phone width, so an on-call engineer can review and approve from anywhere.
-
-<p align="center"><img src="docs/images/readme/mobile.png" alt="Approval center on a phone" width="300"></p>
+### On a phone, in Turkish
+<p align="center"><img src="docs/images/readme/mobile.png" alt="Home page on a phone, in Turkish" width="300"></p>
 
 ## Quick start
 
@@ -165,18 +206,18 @@ Stop with `docker compose down`; add `-v` to also delete the data volumes.
 ## Walkthrough: from fault to resolved incident
 
 1. **Sign in** at http://localhost:3000 as the engineer or admin. The traffic generator is already placing orders.
-2. **Break something:** *Services* → *Fault simulation* → **Inject** on `payment-service` → *Database connection
-   failures*. The service now really fails: its database driver gets "connection refused".
-3. **Watch detection:** within seconds the service turns *degraded*, error logs stream into *Live logs*, and an
-   incident appears under *Incidents* with the failing log lines as evidence.
-4. **Read the AI analysis:** the agent starts automatically. Open the incident: the root cause analysis names
-   `payment-service`'s database connection with its confidence, alternative explanations and evidence, and proposes a
-   restart.
-5. **Decide:** the incident is *Awaiting approval*. In the *Approval center* review the reasoning, impact and risk,
-   then **Approve**.
-6. **See it fixed:** the agent restarts the container through the MCP server, waits for a healthy metrics snapshot
-   newer than the restart and resolves the incident. The *Report* tab has the incident report (Markdown/PDF), the bell
-   shows the notifications, and *Agent runs* shows every step.
+2. **Break something:** *Services* → *Fault simulation* → **Break** on `payment-service` → *Database connection
+   failures* → **Start the fault**. The service now really fails: its database driver gets "connection refused".
+3. **Watch detection:** within seconds the service shows *Having problems*, error lines stream into *Live logs*, and
+   the home page reports the new problem.
+4. **Read the AI analysis:** the AI starts automatically. Open the incident: it explains what happened, names the most
+   likely cause (`payment-service` cannot reach its database) with its confidence and evidence, and proposes
+   "Restart payment-service".
+5. **Decide:** the home page says *A decision is waiting for you*. Review the reasoning, impact and risk on the
+   incident page (or under *Decisions*), then **Approve**.
+6. **See it fixed:** the restart runs through the MCP server, AgentOps waits for a healthy measurement taken after the
+   restart and resolves the incident. *Read the report* opens the incident report (Markdown/PDF), the bell shows the
+   notifications, and *AI activity* shows every step.
 
 The same flow is available through the API:
 
