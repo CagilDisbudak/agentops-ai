@@ -10,6 +10,8 @@ export interface Milestones {
   decided?: TimelineEvent;
   executed?: TimelineEvent;
   resolved: string | null;
+  /** A fix ran successfully: "fix applied" and "recovery verified" describe what happened. */
+  fixed: boolean;
 }
 
 const time = (iso: string) => Date.parse(iso);
@@ -21,13 +23,20 @@ export function sortEvents(events: TimelineEvent[]): TimelineEvent[] {
 export function milestones(incident: Incident, events: TimelineEvent[]): Milestones {
   const sorted = sortEvents(events);
   const first = (types: string[]) => sorted.find((e) => types.includes(e.type));
+  const lastBefore = (types: string[], before?: TimelineEvent) =>
+    [...sorted].reverse().find((e) => types.includes(e.type) && (!before || time(e.occurred_at) <= time(before.occurred_at)));
+  // The execution that counts is the last successful one (a failed attempt may come first), else the last attempt;
+  // the decision that counts is the one that led to it (a rejection or an expired approval may come before).
+  const executed = lastBefore(["remediation_executed"]) ?? lastBefore(["remediation_failed"]);
+  const decided = executed ? lastBefore(["approval_approved"], executed) : lastBefore(["approval_approved", "approval_rejected"]);
   return {
     detected: incident.created_at,
     cause: first(["analysis_ready"]),
-    requested: first(["approval_requested"]),
-    decided: first(["approval_approved", "approval_rejected"]),
-    executed: first(["remediation_executed", "remediation_failed"]),
+    requested: decided ? lastBefore(["approval_requested"], decided) : first(["approval_requested"]),
+    decided,
+    executed,
     resolved: incident.resolved_at,
+    fixed: executed?.type === "remediation_executed",
   };
 }
 
@@ -74,6 +83,7 @@ export interface PhaseGroup {
 export function groupPhases(events: TimelineEvent[]): PhaseGroup[] {
   const groups: PhaseGroup[] = [];
   let current: Phase = "detect";
+  let verifyFrom: string | null = null;
   for (const e of sortEvents(events)) {
     const target = e.type === "status_changed" ? STATUS_PHASE[String(e.data?.to ?? "")] : TYPE_PHASE[e.type];
     if (target) current = target;
@@ -82,10 +92,15 @@ export function groupPhases(events: TimelineEvent[]): PhaseGroup[] {
       last.events.push(e);
       last.end = e.occurred_at;
     } else {
-      groups.push({ phase: current, events: [e], start: e.occurred_at, end: e.occurred_at });
+      // Verification starts when the fix finished, not with the first event that happens to follow it.
+      const start = current === "verify" && verifyFrom ? verifyFrom : e.occurred_at;
+      groups.push({ phase: current, events: [e], start, end: e.occurred_at });
     }
     // Whatever arrives after a successful fix belongs to checking that it worked.
-    if (e.type === "remediation_executed") current = "verify";
+    if (e.type === "remediation_executed") {
+      current = "verify";
+      verifyFrom = e.occurred_at;
+    }
   }
   return groups;
 }

@@ -125,11 +125,9 @@ function PendingBadge({ n }: { n: number }) {
   const t = useT();
   if (n <= 0) return null;
   return (
-    <span
-      className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-warn px-1.5 text-[11px] font-bold tabular-nums text-primary-fg"
-      aria-label={t("nav.pendingBadge", { n })}
-    >
-      {n}
+    <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-warn px-1.5 text-[11px] font-bold tabular-nums text-primary-fg">
+      <span aria-hidden>{n}</span>
+      <span className="sr-only">{n === 1 ? t("nav.pendingBadge.one") : t("nav.pendingBadge", { n })}</span>
     </span>
   );
 }

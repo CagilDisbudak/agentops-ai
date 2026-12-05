@@ -578,7 +578,7 @@ function UserRow({ user, self }: { user: User; self: boolean }) {
         {update.error && <InlineError error={update.error} />}
       </Td>
       <Td>
-        <Select aria-label={t("users.roleLabel", { email: user.email })} className="h-8 w-36 text-sm" value={user.role} disabled={self || update.isPending} onChange={(e) => update.mutate({ role: e.target.value as Role })}>
+        <Select aria-label={t("users.roleLabel", { email: user.email })} className="h-8 w-44 text-sm" value={user.role} disabled={self || update.isPending} onChange={(e) => update.mutate({ role: e.target.value as Role })}>
           <option value="viewer">{t("role.viewer")}</option>
           <option value="engineer">{t("role.engineer")}</option>
           <option value="admin">{t("role.admin")}</option>

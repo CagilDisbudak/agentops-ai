@@ -1,7 +1,7 @@
 # Frontend (dashboard)
 
 React 19 + TypeScript (strict) + Vite 8, Tailwind CSS 4, TanStack Query 5, React Router 8, Recharts 3, lucide icons.
-Dark theme only. Production: static build served by unprivileged nginx, which proxies `/api` and `/ws` to the
+Production: static build served by unprivileged nginx, which proxies `/api` and `/ws` to the
 gateway, so the browser talks to a single origin (no CORS) under a strict Content Security Policy.
 
 ```text
@@ -23,14 +23,17 @@ frontend/
     │   └── useLive.ts        # useChannel, useLiveInvalidate (coalesced cache invalidation), useSocketState
     ├── components/
     │   ├── ui/               # dependency-free primitives in the shadcn/ui style (Button, Card, Dialog, Tabs, Table, …)
-    │   ├── layout/AppShell   # sidebar (permission-aware), live indicator, notification bell, user menu
+    │   ├── layout/AppShell   # top navigation (permission-aware; AI and admin pages in menus, a drawer on narrow
+    │   │                     # screens), live indicator, notification bell, user menu
     │   ├── badges.tsx        # severity / status / risk / level badges
     │   ├── charts.tsx        # KpiCard, TimeSeriesChart, StackedBars
     │   ├── DependencyGraph   # layered SVG: callers left of their dependencies, colour = health
+    │   ├── ServiceMap        # the overview's live map of the demo shop: moving traffic, shock waves on a failure
     │   └── ApprovalCard      # action, reasoning, impact, risk, evidence, approve / reject dialog
     ├── pages/                # Login, Overview, LogExplorer, Services, Incidents, IncidentDetail, AgentRuns,
     │                         # KnowledgeBase, McpTools, ApprovalCenter, AuditLog, Settings, NotFound
-    ├── lib/                  # format, permissions, incident state machine, cn
+    ├── lib/                  # format, permissions, incident state machine, narrative, story (an incident's
+    │                         # milestones and phases, read from its timeline), localize, cn
     └── test/                 # vitest + Testing Library: client, socket, utilities, page flows against a fetch stub
 ```
 
@@ -44,8 +47,13 @@ frontend/
   overlays the user's language when a translation exists (only text, never IDs, confidence or actions) and the
   incident page labels it "Automatic translation" with a switch to the original. Incident titles and rule names come
   from fixed detection templates and are translated in the dashboard (`incidentTitle`, `ruleName`).
-- **Themes:** light (default) and dark, switched with `data-theme` on `<html>` and stored in
-  `localStorage["agentops.theme"]`. All colours are CSS variables in `index.css`; charts and the dependency graph use
+  Timeline events are written from their type and structured data (`eventText`: status, rule, service, action),
+  not from the backend's English message, so they read in the user's language; platform actors get translated names
+  (`actorName`), a person's own words (comments, decision notes) are kept as written, and the AI agent's resolution
+  summary is translated from its fixed shape (`resolutionText`).
+- **Themes:** dark (default) and light, switched with `data-theme` on `<html>` and stored in
+  `localStorage["agentops.theme.v2"]` (the key was bumped when dark became the default, so earlier choices start
+  over once). All colours are CSS variables in `index.css`; charts and the dependency graph use
   the same variables.
 - **Plain language first:** `lib/narrative.ts` turns platform state into sentences — the incident stage
   (Detected → AI investigating → Your decision → Fixing → Resolved), what happens next and who has to act, confidence
@@ -56,24 +64,28 @@ frontend/
 
 ## Visual system
 
-A quiet operations tool rather than a landing page: the interface should read like a well-made internal tool.
+"Mission control": a near-black ground, quiet panels separated by 1px lines, and colour that always means something.
 
-- **Colour:** neutral greys (`surface-0` page and sidebar, `surface-1` panels, `surface-2` hover/selected, `border`).
-  One dark primary colour for actions (white in the dark theme), blue only for links and focus, and red / amber /
-  green only for status. No gradients, glass, glows or decorative shadows; dialogs and menus get a single shadow.
-- **Shape and type:** 1px borders, 6–8px radii, the system font at a 14px base, 20px page titles, 13px for dense
-  text. Page descriptions are one short sentence.
-- **Status:** a coloured dot and a plain label (`StatusText`, used by all `*StatusBadge` helpers); `Badge` is a small
-  neutral tag. Lists are tables or bordered rows rather than card grids.
-- **Building blocks** in `components/ui`: `Button`, `Card`/`CardHeader`, `PageHeader`, `HeaderLink`, `Callout` (one
-  line with a coloured edge), `Stepper` (numbered steps on a thin line), `Meter` (0–1 bar, e.g. AI confidence),
-  `Section`, `Collapsible`, `Tabs`, `Table`, `Dialog` (native modal `<dialog>`), `InfoTip`, form fields and
-  loading / empty / error states.
-- **Overview page:** a one-line status, four headline numbers, open incidents and services side by side, recent
-  activity, and charts in a collapsed *Metrics* section. When a fix waits for approval the incident page leads with
-  the approval card itself, without a second status line or a duplicate "proposed fix" card.
+- **Colour:** greys for structure (`surface-0` page, `surface-1` panels and inputs, `surface-2` hover/selected,
+  `surface-3` tracks, `border`). Status colours carry meaning only: green (`ok`) healthy, amber (`warn`) a person has
+  to decide, red (`bad`) a problem, violet (`ai`) the AI speaking or working; blue (`accent`) is for links and focus.
+  The light theme keeps the same structure and meanings.
+- **Type:** Space Grotesk for headlines and big numbers, Inter for text, JetBrains Mono for IDs, times and
+  measurements, all bundled with `@fontsource` (no external requests, so they fit the CSP and work offline).
+- **Building blocks** in `components/ui`: `Button`, `Card`/`CardHeader`, `PageHeader`, `Band` (a page's hero area),
+  `Eyebrow`, `LiveDot`, `BigValue`, `ConfidenceRing`, `Callout`, `Stepper`, `Meter`, `StatusText`, `Badge`, `Section`,
+  `Collapsible`, `Tabs`, `Table`, `Dialog` (native modal `<dialog>`), `InfoTip`, form fields and loading / empty /
+  error states.
+- **Overview page:** one hero sentence, three big numbers and the live service map. During an incident the hero shows
+  what broke, the AI's finding and the pending decision (*Approve and apply* / *Reject*), with what the AI did and the
+  impact below; when everything is calm the last incident is told start to finish (`lib/story.ts`). Charts and the
+  activity feed sit in a collapsed *Metrics* section.
+- **Incident page:** the stage stepper, the approval card first when a fix waits for a decision, the analysis with a
+  confidence ring and evidence cards, and the timeline grouped into phases with detector signals folded away. A
+  resolved incident shows the total time to verified recovery and a proportional strip of where the time went.
 - `components/CommandPalette.tsx`: ⌘K / Ctrl+K quick search over pages and incidents, fully keyboard driven.
-- Motion is limited to spinners for work in progress and is switched off under `prefers-reduced-motion`.
+- Motion only on live things (traffic on the service map, shock waves on a failing service, a pulse on what needs a
+  person); all of it is switched off under `prefers-reduced-motion`.
 
 ## Conventions
 

@@ -3,6 +3,7 @@
 // and the lines into it break. Built from the service list, so it follows the services' declared dependencies.
 
 import { Database, Server, X } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { Link } from "react-router";
 
 import type { Service } from "@/api/types";
@@ -46,6 +47,7 @@ function isDatabase(name: string): boolean {
 
 export function ServiceMap({ services, affected = [], showLegend = false }: { services: Service[]; affected?: string[]; showLegend?: boolean }) {
   const t = useT();
+  const scroller = useRef<HTMLDivElement>(null);
   const affectedSet = new Set(affected);
   const byName = new Map(services.map((s) => [s.name, s]));
   const demo = services.filter((s) => s.kind === "demo");
@@ -85,6 +87,15 @@ export function ServiceMap({ services, affected = [], showLegend = false }: { se
       nodes.set(id, { id, service, health: health(service, affectedSet, id), x: PAD + col * (W + GX), y: top + offset + row * (H + GY) });
     });
   });
+
+  // On a narrow screen the map scrolls sideways; bring the service in trouble into view instead of the first column.
+  const trouble = [...nodes.values()].find((n) => n.health === "bad") ?? [...nodes.values()].find((n) => n.health === "warn");
+  const focusX = trouble ? trouble.x + W / 2 : null;
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || focusX === null || el.scrollWidth <= el.clientWidth) return;
+    el.scrollLeft = Math.max(0, focusX - el.clientWidth / 2);
+  }, [focusX]);
 
   const lines = edges.flatMap((e) => {
     const a = nodes.get(e.source);
@@ -131,7 +142,7 @@ export function ServiceMap({ services, affected = [], showLegend = false }: { se
       {nodes.size === 0 ? (
         <p className="rounded-2xl border border-dashed border-border-strong px-6 py-16 text-center text-sm text-muted">{t("home.map.empty")}</p>
       ) : (
-        <div className="overflow-x-auto">
+        <div ref={scroller} className="overflow-x-auto">
           <div className="relative mx-auto" style={{ width, height }}>
             <svg aria-hidden width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="absolute inset-0 overflow-visible" fill="none" strokeLinecap="round">
               {lines.map((l) => (
@@ -177,6 +188,7 @@ export function ServiceMap({ services, affected = [], showLegend = false }: { se
             >
               <span className={cn("size-1.5 rounded-full", s.status === "healthy" ? "bg-ok" : s.status === "down" ? "bg-bad" : s.status === "degraded" ? "bg-warn" : "bg-muted/60")} />
               {s.name.replace(/-(service|server)$/, "")}
+              <span className="sr-only">: {t(SERVICE_STATUS_KEYS[s.status])}</span>
             </span>
           ))}
         </div>

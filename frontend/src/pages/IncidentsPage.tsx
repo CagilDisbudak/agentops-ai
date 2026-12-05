@@ -129,19 +129,19 @@ export default function IncidentsPage() {
       />
       <Card>
         <form onSubmit={apply} className="flex flex-wrap items-center gap-2 border-b border-border p-4">
-          <div className="relative min-w-56 flex-1">
+          <div className="relative w-full min-w-56 flex-1 sm:w-auto">
             <Search className="absolute left-3 top-2.5 size-4 text-muted" aria-hidden />
             <Input aria-label={t("incidents.search")} className="pl-9" placeholder={t("incidents.search.placeholder")} value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} />
           </div>
-          <Select aria-label={t("incidents.status")} className="w-52" value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
+          <Select aria-label={t("incidents.status")} className="w-full sm:w-52" value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
             <option value="">{t("incidents.anyStatus")}</option>
             {STATUSES.map((s) => <option key={s} value={s}>{t(STATUS_KEYS[s])}</option>)}
           </Select>
-          <Select aria-label={t("incidents.severity")} className="w-40" value={draft.severity} onChange={(e) => setDraft({ ...draft, severity: e.target.value })}>
+          <Select aria-label={t("incidents.severity")} className="w-full sm:w-48" value={draft.severity} onChange={(e) => setDraft({ ...draft, severity: e.target.value })}>
             <option value="">{t("incidents.anySeverity")}</option>
             {SEVERITIES.map((s) => <option key={s} value={s}>{t(SEVERITY_KEYS[s])}</option>)}
           </Select>
-          <Input aria-label={t("incidents.service")} className="w-44" placeholder={t("incidents.service")} value={draft.service} onChange={(e) => setDraft({ ...draft, service: e.target.value })} />
+          <Input aria-label={t("incidents.service")} className="min-w-0 flex-1 sm:w-44 sm:flex-none" placeholder={t("incidents.service")} value={draft.service} onChange={(e) => setDraft({ ...draft, service: e.target.value })} />
           <Button type="submit" variant="primary">{t("common.apply")}</Button>
         </form>
         <QueryView query={list} skeleton={<Skeleton className="m-4 h-64" />}>
@@ -152,7 +152,7 @@ export default function IncidentsPage() {
               <>
                 <Table>
                   <thead>
-                    <tr><Th>{t("incidents.col.problem")}</Th><Th>{t("incidents.severity")}</Th><Th>{t("incidents.status")}</Th><Th>{t("incidents.col.services")}</Th><Th>{t("incidents.col.created")}</Th></tr>
+                    <tr><Th>{t("incidents.col.problem")}</Th><Th>{t("incidents.severity")}</Th><Th>{t("incidents.status")}</Th><Th className="hidden md:table-cell">{t("incidents.col.services")}</Th><Th>{t("incidents.col.created")}</Th></tr>
                   </thead>
                   <tbody>
                     {page.items.map((i) => (
@@ -166,7 +166,7 @@ export default function IncidentsPage() {
                         </Td>
                         <Td><SeverityBadge severity={i.severity} /></Td>
                         <Td><IncidentStatusBadge status={i.status} /></Td>
-                        <Td className="text-sm">{i.affected_services.join(", ") || "–"}</Td>
+                        <Td className="hidden text-sm md:table-cell">{i.affected_services.join(", ") || "–"}</Td>
                         <Td className="whitespace-nowrap text-sm text-muted">
                           <span title={formatDateTime(i.created_at)}>{timeAgo(i.created_at)}</span>
                         </Td>

@@ -101,6 +101,8 @@ export interface IncidentQuery {
   service?: string;
   q?: string;
   active?: boolean;
+  /** "created" (newest first, the default) or "resolved" (most recently resolved first). */
+  sort?: "created" | "resolved";
   limit?: number;
   offset?: number;
 }

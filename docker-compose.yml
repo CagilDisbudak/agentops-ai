@@ -553,6 +553,11 @@ services:
   dashboard:
     build:
       context: ./frontend
+      args:
+        # Fill the sign-in form with the demo administrator (one Enter to sign in). false for a shared deployment.
+        DEMO_LOGIN: ${DASHBOARD_DEMO_LOGIN:-true}
+        DEMO_LOGIN_EMAIL: admin@agentops.local
+        DEMO_LOGIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-Admin!Pass2026}
     image: agentops/dashboard:local
     restart: unless-stopped
     depends_on:

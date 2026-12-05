@@ -5,8 +5,8 @@ const DASH = "–";
 let language: "en" | "tr" = "en";
 const LOCALES = { en: "en-GB", tr: "tr-TR" } as const;
 const WORDS = {
-  en: { now: "just now", ago: "{n} ago", in: "in {n}", soon: "now", m: "m", h: "h", d: "d", s: "s" },
-  tr: { now: "az önce", ago: "{n} önce", in: "{n} içinde", soon: "şimdi", m: " dk", h: " sa", d: " gün", s: " sn" },
+  en: { now: "just now", ago: "{n} ago", in: "in {n}", soon: "now", m: "m", h: "h", d: "d", s: "s", under: "<1s" },
+  tr: { now: "az önce", ago: "{n} önce", in: "{n} içinde", soon: "şimdi", m: " dk", h: " sa", d: " gün", s: " sn", under: "<1 sn" },
 } as const;
 
 export function setFormatLanguage(next: "en" | "tr"): void {
@@ -21,9 +21,11 @@ export function formatDuration(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || Number.isNaN(seconds)) return DASH;
   if (seconds < 1) return `${Math.round(seconds * 1000)} ms`;
   const w = words();
-  if (seconds < 60) return `${seconds.toFixed(seconds < 10 ? 1 : 0)} ${w.s}`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}${w.m} ${Math.round(seconds % 60)}${w.s}`;
+  if (seconds < 59.5) return `${formatNumber(seconds, seconds < 9.95 ? 1 : 0)}${w.s}`;
+  // Round once to whole seconds, so 239.6 s reads "4m 0s" and never "3m 60s".
+  const total = Math.round(seconds);
+  const minutes = Math.floor(total / 60);
+  if (minutes < 60) return `${minutes}${w.m} ${total % 60}${w.s}`;
   const hours = Math.floor(minutes / 60);
   if (hours < 48) return `${hours}${w.h} ${minutes % 60}${w.m}`;
   return `${Math.floor(hours / 24)}${w.d} ${hours % 24}${w.h}`;
@@ -32,7 +34,9 @@ export function formatDuration(seconds: number | null | undefined): string {
 /** A short span of time in whole seconds: "1 sn", "20 sn", "2 dk 20 sn" (for timelines of a single incident). */
 export function formatSpan(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || Number.isNaN(seconds)) return DASH;
-  const rounded = Math.max(0, Math.round(seconds));
+  // Steps that took a fraction of a second read "<1s", not "0s" (which looks like a missing value).
+  if (seconds < 1) return words().under;
+  const rounded = Math.round(seconds);
   if (rounded < 60) return `${rounded}${words().s}`;
   return formatDuration(rounded);
 }
@@ -66,7 +70,8 @@ export function formatCompact(value: number | null | undefined): string {
 
 export function formatPercent(ratio: number | null | undefined, digits = 1): string {
   if (ratio === null || ratio === undefined || Number.isNaN(ratio)) return DASH;
-  return `${(ratio * 100).toFixed(digits)}%`;
+  const value = (ratio * 100).toLocaleString(LOCALES[language], { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return language === "tr" ? `%${value}` : `${value}%`;
 }
 
 export function formatBytes(bytes: number | null | undefined): string {

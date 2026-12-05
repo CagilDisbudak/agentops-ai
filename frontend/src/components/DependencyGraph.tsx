@@ -59,7 +59,7 @@ export function DependencyGraph({ topology, onSelect, selected }: {
   if (!nodeIds.size) return <p className="py-8 text-center text-sm text-muted">{t("graph.empty")}</p>;
   return (
     <div className="overflow-x-auto">
-      <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} role="img" aria-label={t("graph.label")}>
+      <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} className="mx-auto block" role="img" aria-label={t("graph.label")}>
         <defs>
           <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
             <path d="M0,0 L10,5 L0,10 z" fill="var(--color-muted)" />
@@ -105,7 +105,8 @@ export function DependencyGraph({ topology, onSelect, selected }: {
               />
               <circle cx={16} cy={H / 2} r={4} fill={STATUS_COLOR[status]} />
               <text x={30} y={H / 2 - 4} fill="var(--color-fg)" fontSize={12} fontWeight={600}>
-                {(node?.label ?? id).slice(0, 20)}
+                {/* The service name, as everywhere else in the dashboard (display names differ in style). */}
+                {id.slice(0, 22)}
               </text>
               <text x={30} y={H / 2 + 12} fill="var(--color-muted)" fontSize={10}>
                 {node ? `${node.kind === "demo" ? t("services.kind.demo") : node.kind === "platform" ? t("services.kind.platform") : node.kind} · ${t(SERVICE_STATUS_KEYS[status as ServiceStatus] ?? "service.unknown")}` : t("graph.external")}

@@ -1,23 +1,38 @@
 import { describe, expect, it } from "vitest";
 
-import type { Incident } from "@/api/types";
+import type { Incident, TimelineEvent } from "@/api/types";
 import { layers } from "@/components/DependencyGraph";
 import { translate } from "@/i18n";
-import { formatBytes, formatDuration, formatPercent, humanize, timeAgo, timeUntil } from "@/lib/format";
+import { formatBytes, formatDuration, formatPercent, formatSpan, humanize, setFormatLanguage, timeAgo, timeUntil } from "@/lib/format";
 import { TRANSITIONS } from "@/lib/incidents";
 import { localizeAnalysis, localizeApproval, localizePlan } from "@/lib/localize";
-import { incidentTitle, nextStep, ruleName } from "@/lib/narrative";
+import { actorName, evidenceCard, eventText, incidentTitle, nextStep, resolutionText, ruleName } from "@/lib/narrative";
 import { hasAll, P } from "@/lib/permissions";
+import { groupPhases, milestones } from "@/lib/story";
 import { matches } from "@/pages/LogExplorerPage";
 
 describe("format", () => {
   it("formats durations, percentages, bytes and relative times", () => {
     expect(formatDuration(null)).toBe("–");
     expect(formatDuration(0.25)).toBe("250 ms");
-    expect(formatDuration(42)).toBe("42 s");
+    expect(formatDuration(42)).toBe("42s");
     expect(formatDuration(125)).toBe("2m 5s");
+    expect(formatDuration(239.6)).toBe("4m 0s");
+    expect(formatDuration(59.7)).toBe("1m 0s");
     expect(formatDuration(7200)).toBe("2h 0m");
     expect(formatPercent(0.0532)).toBe("5.3%");
+    expect(formatSpan(0.3)).toBe("<1s");
+    expect(formatSpan(42)).toBe("42s");
+    setFormatLanguage("tr");
+    try {
+      // Turkish: one space before the unit, the percent sign first, a decimal comma.
+      expect(formatDuration(42)).toBe("42 sn");
+      expect(formatDuration(9.5)).toBe("9,5 sn");
+      expect(formatSpan(0.3)).toBe("<1 sn");
+      expect(formatPercent(0.0532)).toBe("%5,3");
+    } finally {
+      setFormatLanguage("en");
+    }
     expect(formatBytes(2048)).toBe("2.0 KB");
     expect(humanize("restart_demo_service")).toBe("Restart demo service");
     const now = Date.parse("2026-12-05T12:00:00Z");
@@ -121,5 +136,73 @@ describe("detection texts", () => {
     expect(incidentTitle("Checkout page is blank", tr)).toBe("Checkout page is blank"); // written by a person
     expect(ruleName("high_latency", tr)).toBe("Aşırı yanıt gecikmesi");
     expect(ruleName("custom_rule", tr)).toBe("custom rule");
+  });
+});
+
+describe("timeline and resolution texts", () => {
+  const en = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate("en", key, vars);
+  const tr = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate("tr", key, vars);
+  const event = (type: string, message: string, data: Record<string, unknown> = {}, actor = "AI Agent Service"): TimelineEvent => ({
+    id: `${type}-${message.length}`,
+    occurred_at: "2026-12-05T19:55:35Z",
+    type,
+    actor,
+    message,
+    data,
+  });
+
+  it("builds sentences from the event data, in the reader's language", () => {
+    const status = event("status_changed", "Status changed from OPEN to INVESTIGATING: AI investigation started (run 2c47959a)", { from: "OPEN", to: "INVESTIGATING" });
+    expect(eventText(status, tr, "tr")).toBe("Durum: Açık → Yapay zekâ inceliyor");
+    // The platform's own explanation is dropped; a person's note is kept as written.
+    expect(eventText(status, en, "en")).toBe("Status: Open → AI is investigating");
+    const manual = event("status_changed", "Status changed from OPEN to RESOLVED: Fixed by hand", { from: "OPEN", to: "RESOLVED" }, "admin@agentops.local");
+    expect(eventText(manual, tr, "tr")).toBe("Durum: Açık → Çözüldü: Fixed by hand");
+
+    const requested = event("approval_requested", 'Approval requested: restart_demo_service {"service":"payment-service"}', { action: "restart_demo_service" });
+    expect(eventText(requested, tr, "tr")).toBe("Onay istendi: payment-service servisini yeniden başlat");
+    const executed = event("remediation_executed", "restart_demo_service succeeded", { result: { service: "payment-service" } }, "MCP Server (approval checks)");
+    expect(eventText(executed, en, "en")).toBe("Restart payment-service: succeeded");
+    expect(actorName(executed.actor, tr)).toBe("MCP sunucusu (onay denetimi)");
+
+    const created = event("created", "Incident detected by rule db_connection_failure: 3 database connection errors within 60s.", { rule_id: "db_connection_failure" }, "detector");
+    expect(eventText(created, en, "en")).toBe("Detected: Database connection failures: 3 database connection errors within 60s.");
+    expect(eventText(created, tr, "tr")).toBe("Tespit edildi: Veritabanı bağlantı hataları");
+    expect(eventText(event("comment", "Looking into it"), tr, "tr")).toBe("Looking into it");
+  });
+
+  it("translates the AI agent's resolution summary and keeps a person's own", () => {
+    const summary = 'Resolved by the AI agent after human approval: restart_demo_service {"service": "payment-service"} succeeded (approved by admin@agentops.local). Recovery verified: payment-service healthy.';
+    expect(resolutionText(summary, tr)).toBe(
+      "Yapay zekâ ajanı, insan onayından sonra çözdü: payment-service servisini yeniden başlat (admin@agentops.local onayladı). Toparlanma doğrulandı: payment-service sağlıklı.",
+    );
+    expect(resolutionText("Rolled back the deploy", tr)).toBe("Rolled back the deploy");
+  });
+
+  it("names knowledge-base evidence by its source and drops repeated headings", () => {
+    expect(evidenceCard("doc:1:a", "incident: INC-0007: Database down — INC-0007: Database down", en)).toEqual({ kind: "Past incident", text: "INC-0007: Database down" });
+    expect(evidenceCard("doc:1:b", "Runbook: Database outage — Recovery", tr)).toEqual({ kind: "Runbook", text: "Database outage — Recovery" });
+    expect(evidenceCard("log:5", "[ERROR] payment-service", en)).toEqual({ kind: "Log line", text: "[ERROR] payment-service" });
+  });
+});
+
+describe("incident story", () => {
+  const incident = { created_at: "2026-12-05T10:00:00Z", resolved_at: "2026-12-05T10:05:00Z" } as Incident;
+  const at = (minute: number, type: string): TimelineEvent => ({ id: `${type}-${minute}`, occurred_at: `2026-12-05T10:0${minute}:00Z`, type, actor: "x", message: "", data: {} });
+
+  it("tells the decision and fix that led to the recovery", () => {
+    const events = [at(1, "approval_requested"), at(1, "approval_rejected"), at(2, "approval_requested"), at(3, "approval_approved"), at(3, "remediation_failed"), at(4, "remediation_executed")];
+    const m = milestones(incident, events);
+    expect(m.decided?.id).toBe("approval_approved-3");
+    expect(m.executed?.id).toBe("remediation_executed-4");
+    expect(m.requested?.id).toBe("approval_requested-2");
+    expect(m.fixed).toBe(true);
+    expect(milestones(incident, [at(1, "approval_rejected")]).fixed).toBe(false);
+  });
+
+  it("starts verification when the fix finished", () => {
+    const events = [at(1, "created"), at(2, "remediation_executed"), at(4, "signal_correlated"), at(5, "report_generated")];
+    const verify = groupPhases(events).find((g) => g.phase === "verify");
+    expect(verify?.start).toBe("2026-12-05T10:02:00Z");
   });
 });

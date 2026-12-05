@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Brain, ChevronDown, ChevronRight, CircleDot, Wrench } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { agent, keys } from "@/api/endpoints";
@@ -136,6 +136,11 @@ export default function AgentRunsPage() {
     enabled: !!runId,
     refetchInterval: (q) => (q.state.data?.status === "running" ? 2000 : false),
   });
+  // Next to the list there is room for the details: open the latest run instead of an empty panel.
+  const latest = runs.data?.items?.[0]?.id;
+  useEffect(() => {
+    if (!runId && latest && window.matchMedia("(min-width: 1024px)").matches) navigate(`/agent/${latest}`, { replace: true });
+  }, [runId, latest, navigate]);
 
   return (
     <>

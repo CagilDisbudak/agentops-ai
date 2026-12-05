@@ -1,7 +1,7 @@
 // Plain-language interpretation of platform state: incident stages, next steps, confidence, actions, evidence.
 // Everything returns translated text through the given `t`, so pages stay free of wording logic.
 
-import type { Approval, Incident, IncidentStatus, ServiceStatus, Severity } from "@/api/types";
+import type { Approval, Incident, IncidentStatus, ServiceStatus, Severity, TimelineEvent } from "@/api/types";
 import type { CalloutTone, Step, Tone } from "@/components/ui";
 import type { MessageKey, Translate } from "@/i18n";
 
@@ -89,7 +89,7 @@ export function nextStep(
       return {
         tone: "ok",
         title: t("next.resolved.title"),
-        body: incident.resolution_summary ? humanizeActions(incident.resolution_summary, t) : t("next.resolved.body"),
+        body: incident.resolution_summary ? resolutionText(incident.resolution_summary, t) : t("next.resolved.body"),
         action: "report",
       };
     case "FAILED":
@@ -207,6 +207,30 @@ export function evidenceKind(evidenceId: string, t: Translate): string {
   return match ? t(match[1]) : t("evidence.other");
 }
 
+/** Knowledge-base sources as they open a document's evidence summary ("Runbook: …", older "incident: …"). */
+const DOCUMENT_SOURCES: [RegExp, MessageKey][] = [
+  [/^(?:Past incident|incident):\s*/i, "evidence.pastIncident"],
+  [/^(?:Architecture note|architecture):\s*/i, "evidence.architecture"],
+  [/^runbook:\s*/i, "evidence.doc"],
+];
+
+/** The label and text of one piece of evidence as the analysis cites it: knowledge-base documents are named by
+ *  their source (runbook, past incident) and the source prefix and repeated headings are dropped from the text. */
+export function evidenceCard(evidenceId: string, relevance: string, t: Translate): { kind: string; text: string } {
+  if (evidenceId.startsWith("doc:")) {
+    for (const [pattern, key] of DOCUMENT_SOURCES) {
+      if (pattern.test(relevance)) return { kind: t(key), text: dropRepeat(relevance.replace(pattern, "")) };
+    }
+  }
+  return { kind: evidenceKind(evidenceId, t), text: relevance };
+}
+
+/** "A — A" → "A" (a section heading that only repeats the document title). */
+function dropRepeat(text: string): string {
+  const [first, ...rest] = text.split(" — ");
+  return rest.length === 1 && rest[0]!.trim() === first!.trim() ? first!.trim() : text;
+}
+
 /** Evidence items with the same explanation, shown once with a count. */
 export function groupEvidence<E extends { evidence_id: string; relevance: string }>(items: E[]): { item: E; count: number }[] {
   const groups = new Map<string, { item: E; count: number }>();
@@ -217,4 +241,112 @@ export function groupEvidence<E extends { evidence_id: string; relevance: string
     else groups.set(key, { item, count: 1 });
   }
   return [...groups.values()];
+}
+
+// -- timeline -------------------------------------------------------------------------------------------
+const ACTOR_KEYS: Record<string, MessageKey> = {
+  detector: "actor.detector",
+  system: "actor.system",
+  "AI Agent Service": "actor.agent",
+  "MCP Server (approval checks)": "actor.mcp",
+};
+
+/** Platform components get a translated name; people (and unknown actors) are shown as recorded. */
+export function actorName(actor: string, t: Translate): string {
+  const key = ACTOR_KEYS[actor];
+  return key ? t(key) : actor;
+}
+
+const isPerson = (actor: string) => actor.includes("@");
+
+const str = (value: unknown) => (typeof value === "string" ? value : "");
+
+/** "restart_demo_service {"service": "x"}" at the start of a backend message, as a plain sentence. */
+function messageAction(message: string, t: Translate): string | null {
+  const match = /^(?:Approval requested: |Executing approved action )?([a-z_]+) (\{.*\})/.exec(message);
+  if (!match) return null;
+  try {
+    return actionSentence(match[1]!, JSON.parse(match[2]!) as Record<string, unknown>, t);
+  } catch {
+    return null;
+  }
+}
+
+/** The text after the first ": " of a backend message (a reason or a person's comment). */
+function messageTail(message: string): string {
+  const at = message.indexOf(": ");
+  return at >= 0 ? message.slice(at + 2).trim() : "";
+}
+
+/**
+ * One timeline event as a sentence in the reader's language, built from its type and structured data. The
+ * backend's English message is the fallback for unknown types; a person's own words (comments, decision notes)
+ * are kept as written, while the platform's English explanations are shown to English readers only.
+ */
+export function eventText(event: TimelineEvent, t: Translate, language: string): string {
+  const data = (event.data ?? {}) as Record<string, unknown>;
+  const english = language === "en";
+  const rule = str(data.rule_id) ? ruleName(str(data.rule_id), t) : "";
+  const service = str(data.service);
+  const status = (value: unknown) => (STATUS_KEYS[value as IncidentStatus] ? t(STATUS_KEYS[value as IncidentStatus]) : str(value));
+  const severity = (value: unknown) => (SEVERITY_KEYS[value as Severity] ? t(SEVERITY_KEYS[value as Severity]) : str(value));
+  const withNote = (text: string, note: string) => (note ? `${text}: ${note}` : text);
+  const action = () => messageAction(event.message, t) ?? actionSentence(str(data.action) || event.message.split(" ")[0]!, { service: str((data.result as Record<string, unknown> | undefined)?.service) }, t);
+  switch (event.type) {
+    case "created":
+      if (!rule) return t("event.createdManual", { actor: event.actor });
+      return withNote(t("event.created", { rule }), english ? messageTail(event.message) : "");
+    case "status_changed": {
+      const text = t("event.status", { from: status(data.from), to: status(data.to) });
+      return withNote(text, isPerson(event.actor) ? messageTail(event.message.replace(/^Status changed from [A-Z_]+ to [A-Z_]+/, "")) : "");
+    }
+    case "analysis_ready": {
+      const confidence = typeof data.confidence === "number" ? t("incident.confidence", { n: Math.round(data.confidence * 100) }) : "";
+      const text = confidence ? t("event.analysis", { confidence }) : t("next.analysed.title");
+      return withNote(text, english ? messageTail(event.message) : "");
+    }
+    case "approval_requested":
+      return t("event.approvalRequested", { action: action() });
+    case "approval_approved":
+    case "approval_rejected":
+      return withNote(t(event.type === "approval_approved" ? "event.approved" : "event.rejected"), isPerson(event.actor) ? messageTail(event.message) : "");
+    case "approval_expired":
+      return t("event.expired");
+    case "approval_cancelled":
+      return t("event.cancelled");
+    case "remediation_started":
+      return t("event.fixStarted", { action: action() });
+    case "remediation_executed":
+      return t("event.fixSucceeded", { action: action() });
+    case "remediation_failed":
+      return withNote(t("event.fixFailed", { action: action() }), messageTail(event.message));
+    case "signal_correlated":
+      return t("event.correlated", { rule, service });
+    case "signal_repeated":
+      return t("event.repeated", { rule, service });
+    case "severity_changed":
+      return t("event.severity", { from: severity(data.from), to: severity(data.to) });
+    case "condition_cleared":
+      return t("event.cleared", { rule, service });
+    case "report_generated":
+      return t("event.report", { n: String(data.version ?? 1) });
+    default:
+      return humanizeActions(event.message, t);
+  }
+}
+
+/** The AI agent's resolution summary in the reader's language; a person's own summary is kept as written. */
+export function resolutionText(summary: string, t: Translate): string {
+  const match = /^Resolved by the AI agent after human approval: (.+)\. Recovery verified: (.+) healthy\.$/.exec(summary);
+  if (!match) return humanizeActions(summary, t);
+  const actions = match[1]!.split("; ").map((part) => {
+    const one = /^([a-z_]+) (\{.*?\}) succeeded \(approved by (.+)\)$/.exec(part);
+    if (!one) return humanizeActions(part, t);
+    try {
+      return t("resolution.action", { action: actionSentence(one[1]!, JSON.parse(one[2]!) as Record<string, unknown>, t), who: one[3]! });
+    } catch {
+      return humanizeActions(part, t);
+    }
+  });
+  return t("resolution.ai", { actions: actions.join("; "), services: match[2]! });
 }

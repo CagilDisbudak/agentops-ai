@@ -486,7 +486,8 @@ export function Callout({ tone, icon, title, children, actions, className }: {
   return (
     <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border px-4 py-3.5", calloutTint[tone], className)}>
       {icon && <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg [&_svg]:size-4", calloutIcon[tone])}>{icon}</span>}
-      <div className="min-w-0 flex-1">
+      {/* A basis, so on a narrow screen the actions wrap below the text instead of squeezing it into a column. */}
+      <div className="min-w-0 flex-[1_1_16rem]">
         <p className="text-sm font-semibold text-fg">{title}</p>
         {children && <div className="text-[13px] text-muted">{children}</div>}
       </div>
@@ -579,13 +580,13 @@ export function Meter({ value, tone = "neutral", className }: { value: number; t
 }
 
 /** How sure the AI is, as a ring around the percentage. */
-export function ConfidenceRing({ value, label, size = 64, className }: { value: number; label: string; size?: number; className?: string }) {
+export function ConfidenceRing({ value, label, description, size = 64, className }: { value: number; label: string; /** What the number means, for screen readers. */ description?: string; size?: number; className?: string }) {
   const ratio = Math.min(1, Math.max(0, value));
   const stroke = Math.max(4, Math.round(size / 12));
   const r = size / 2 - stroke;
   const circumference = 2 * Math.PI * r;
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className={cn("shrink-0 text-ai", className)} role="img" aria-label={label}>
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className={cn("shrink-0 text-ai", className)} role="img" aria-label={description ?? label}>
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="currentColor" strokeOpacity={0.18} strokeWidth={stroke} />
       <circle
         cx={size / 2}

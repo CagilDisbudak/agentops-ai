@@ -7,13 +7,19 @@ import { Logo } from "@/components/layout/AppShell";
 import { Button, Field, InlineError, Input } from "@/components/ui";
 import { LANGUAGES, useI18n } from "@/i18n";
 
+/** Demo builds fill the form with the demo administrator, so signing in is a single Enter. Production builds are
+ *  built without these variables and show an empty form. */
+const DEMO_EMAIL = import.meta.env.VITE_DEMO_LOGIN_EMAIL ?? "";
+const DEMO_PASSWORD = import.meta.env.VITE_DEMO_LOGIN_PASSWORD ?? "";
+const DEMO_LOGIN = DEMO_EMAIL !== "" && DEMO_PASSWORD !== "";
+
 export function LoginPage() {
   const { status, login } = useAuth();
   const { t, language, setLanguage } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [email, setEmail] = useState(DEMO_LOGIN ? DEMO_EMAIL : "");
+  const [password, setPassword] = useState(DEMO_LOGIN ? DEMO_PASSWORD : "");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const from = (location.state as { from?: string } | null)?.from ?? "/";
@@ -53,8 +59,10 @@ export function LoginPage() {
                 <Input id={id} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
               )}
             </Field>
+            {DEMO_LOGIN && <p className="text-xs text-muted">{t("login.demoFilled")}</p>}
             <InlineError error={error} />
-            <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy}>
+            {/* With the demo account filled in, the button has the focus: Enter signs in. */}
+            <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy} autoFocus={DEMO_LOGIN}>
               {t("login.submit")}
             </Button>
           </form>

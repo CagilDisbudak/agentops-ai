@@ -17,7 +17,12 @@ export default defineConfig({
       "/ws": { target: gateway.replace(/^http/, "ws"), ws: true },
     },
   },
-  build: { sourcemap: false, chunkSizeWarningLimit: 900 },
+  build: {
+    sourcemap: false,
+    chunkSizeWarningLimit: 900,
+    // Fonts stay files: the CSP allows fonts only from 'self', so a small font subset inlined as a data: URL is blocked.
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
+  },
   test: {
     environment: "jsdom",
     globals: true,

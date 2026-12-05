@@ -5,7 +5,15 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY . .
-RUN npm run build
+# Demo stacks fill the sign-in form with the demo administrator (docker compose passes DEMO_LOGIN=true); any other
+# build gets an empty form and no credentials in the bundle.
+ARG DEMO_LOGIN=false
+ARG DEMO_LOGIN_EMAIL=""
+ARG DEMO_LOGIN_PASSWORD=""
+RUN if [ "$DEMO_LOGIN" = "true" ]; then \
+      export VITE_DEMO_LOGIN_EMAIL="$DEMO_LOGIN_EMAIL" VITE_DEMO_LOGIN_PASSWORD="$DEMO_LOGIN_PASSWORD"; \
+    fi; \
+    npm run build
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine AS runtime
 # Rendered to /etc/nginx/conf.d/default.conf at start (see the template). Kubernetes sets the FQDN, because

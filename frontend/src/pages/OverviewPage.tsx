@@ -1,5 +1,5 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Check, Clock, FileText, Loader2, ShieldCheck } from "lucide-react";
+import { ArrowRight, Bot, Check, Clock, FileText, Loader2, ShieldCheck } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
@@ -51,11 +51,14 @@ import {
 import { localizeAnalysis, localizeApproval } from "@/lib/localize";
 import {
   actionSentence,
+  actorName,
   approvalSentence,
-  evidenceKind,
+  evidenceCard,
+  eventText,
   humanizeActions,
   incidentTitle,
   nextStep,
+  resolutionText,
   riskWords,
   ruleName,
   SERVICE_STATUS_KEYS,
@@ -96,7 +99,10 @@ function withPeriod(text: string): string {
 /** The incident the front page talks about: the one waiting for a person first, then failures, then the rest. */
 function primaryIncident(active: Incident[]): Incident | undefined {
   const order = ["AWAITING_APPROVAL", "FAILED", "INVESTIGATING", "RESOLVING", "OPEN"];
-  return [...active].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status))[0];
+  const severity = ["critical", "high", "medium", "low"];
+  return [...active].sort(
+    (a, b) => order.indexOf(a.status) - order.indexOf(b.status) || severity.indexOf(a.severity) - severity.indexOf(b.severity),
+  )[0];
 }
 
 const GLOW: Record<"ok" | "warn" | "bad", string> = {
@@ -119,7 +125,7 @@ function Kpis({ open, pending }: { open: number | undefined; pending: number }) 
   const t = useT();
   const stats = useQuery({ queryKey: keys.incidentStats, queryFn: () => incidents.stats(24), refetchInterval: 60_000 });
   const items: { label: string; tip?: string; value: string; hint: string }[] = [
-    { label: t("home.stat.open"), value: open === undefined ? "–" : formatNumber(open), hint: pending > 0 ? t("nav.pendingBadge", { n: pending }) : t("home.kpi.noPending") },
+    { label: t("home.stat.open"), value: open === undefined ? "–" : formatNumber(open), hint: pending === 1 ? t("nav.pendingBadge.one") : pending > 0 ? t("nav.pendingBadge", { n: pending }) : t("home.kpi.noPending") },
     { label: t("kpi.mttd"), tip: t("kpi.mttd.tip"), value: formatDuration(stats.data?.mttd_seconds), hint: t("kpi.last24h") },
     { label: t("kpi.mttr"), tip: t("kpi.mttr.tip"), value: formatDuration(stats.data?.mttr_seconds), hint: t("kpi.last24h") },
   ];
@@ -160,10 +166,10 @@ function CalmHero({ list, open, pending, lastResolved }: { list: Service[]; open
         {watching ? (
           <>
             <h1 className="font-display text-[clamp(2.6rem,5vw,4.5rem)] font-semibold leading-[1] tracking-[-0.035em] text-balance">
-              {t("home.banner.watching", { n: unhealthy.length })}
+              {unhealthy.length === 1 ? t("home.banner.watching.one") : t("home.banner.watching", { n: unhealthy.length })}
               <span className="text-warn">.</span>
             </h1>
-            <p className="max-w-xl text-lg leading-relaxed text-muted text-pretty">{unhealthy.map((s) => s.display_name || s.name).join(", ")}</p>
+            <p className="max-w-xl font-mono text-base leading-relaxed text-muted text-pretty">{unhealthy.map((s) => s.name).join(", ")}</p>
           </>
         ) : (
           <>
@@ -188,14 +194,19 @@ function CalmHero({ list, open, pending, lastResolved }: { list: Service[]; open
 function AiFinding({ incident, events }: { incident: Incident; events: TimelineEvent[] | undefined }) {
   const t = useT();
   if (!incident.ai_analysis) {
+    // Only a running investigation gets the spinner; an incident nobody is looking at (or one where the agent gave
+    // up) must not look as if the AI were still working on it.
+    const running = incident.status === "INVESTIGATING";
     return (
-      <div className="flex items-center gap-4 rounded-2xl border border-ai/30 bg-ai/[0.06] px-5 py-4">
-        <span className="flex size-[60px] shrink-0 items-center justify-center rounded-full border-[5px] border-ai/20">
-          <Loader2 className="size-5 animate-spin text-ai" aria-hidden />
+      <div className={cn("flex items-center gap-4 rounded-2xl border px-5 py-4", running ? "border-ai/30 bg-ai/[0.06]" : "border-border bg-surface-1")}>
+        <span className={cn("flex size-[60px] shrink-0 items-center justify-center rounded-full border-[5px]", running ? "border-ai/20" : "border-border")}>
+          {running ? <Loader2 className="size-5 animate-spin text-ai" aria-hidden /> : <Bot className="size-5 text-muted" aria-hidden />}
         </span>
         <div className="min-w-0 space-y-1">
-          <p className="text-base font-semibold">{t("next.investigating.title")}</p>
-          <p className="text-[13px] text-muted">{t("next.investigating.body")}</p>
+          <p className="text-base font-semibold">{running ? t("next.investigating.title") : t("home.hero.noAnalysis.title")}</p>
+          <p className="text-[13px] text-muted">
+            {running ? t("next.investigating.body") : incident.status === "FAILED" ? t("next.failed.body") : t("home.hero.noAnalysis.body")}
+          </p>
         </div>
       </div>
     );
@@ -206,12 +217,12 @@ function AiFinding({ incident, events }: { incident: Incident; events: TimelineE
   const took = cause ? secondsBetween(incident.created_at, cause.occurred_at) : null;
   const kinds = new Map<string, number>();
   for (const e of analysis.evidence) {
-    const kind = evidenceKind(e.evidence_id, t);
+    const kind = evidenceCard(e.evidence_id, e.relevance, t).kind;
     kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
   }
   return (
     <div className="flex items-center gap-5 rounded-2xl border border-ai/30 bg-ai/[0.06] px-5 py-4">
-      <ConfidenceRing value={analysis.confidence} label={formatPercentWhole(percent)} size={60} />
+      <ConfidenceRing value={analysis.confidence} label={formatPercentWhole(percent)} description={t("incident.confidence", { n: percent })} size={60} />
       <div className="min-w-0 space-y-1">
         <p className="text-base font-semibold">
           {took !== null ? slot(t("home.hero.aiFoundIn"), "duration", <span className="text-ai">{formatSpan(took)}</span>) : t("home.hero.aiFound")}
@@ -243,7 +254,7 @@ function DecisionPanel({ approval: original }: { approval: Approval }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Eyebrow className="text-warn">
           <LiveDot tone="warn" />
-          {t("next.decide.title")}
+          {can(P.approvalsDecide) ? t("next.decide.title") : t("next.decideOther.title")}
         </Eyebrow>
         <span className="flex items-center gap-1.5 font-mono text-[13px] text-fg" title={t("decision.expires", { when: timeUntil(approval.expires_at) })}>
           <Clock className="size-3.5 text-muted" aria-hidden />
@@ -252,7 +263,8 @@ function DecisionPanel({ approval: original }: { approval: Approval }) {
       </div>
       <div className="space-y-2">
         <h2 className="font-display text-2xl font-semibold leading-tight tracking-tight">{approvalSentence(approval, t)}</h2>
-        <p className="text-[15px] leading-relaxed text-muted text-pretty">{approval.reasoning}</p>
+        {/* The root cause the backend appends to the reasoning is the summary printed right above the panel. */}
+        <p className="text-[15px] leading-relaxed text-muted text-pretty">{approval.reasoning.replace(/\s*\((?:root cause|kök neden): [\s\S]*\)$/, "")}</p>
         <p className="text-[13px] leading-relaxed text-muted">
           <span className="text-fg">{t("incident.fix.impact")}</span> {approval.expected_impact}
         </p>
@@ -291,14 +303,14 @@ function DecisionPanel({ approval: original }: { approval: Approval }) {
   );
 }
 
-function IncidentHero({ incident, approval, list, events }: { incident: Incident; approval?: Approval; list: Service[]; events: TimelineEvent[] | undefined }) {
+function IncidentHero({ incident, approval, fixApproved, list, events }: { incident: Incident; approval?: Approval; fixApproved: boolean; list: Service[]; events: TimelineEvent[] | undefined }) {
   const { t, language } = useI18n();
   const { can } = useAuth();
   const navigate = useNavigate();
   const analysis = incident.ai_analysis ? localizeAnalysis(incident.ai_analysis, language).value : null;
   const headline = withPeriod(analysis?.primary_hypothesis.title || incidentTitle(incident.title, t));
   const others = list.filter((s) => !incident.affected_services.includes(s.name) && s.status === "healthy").length;
-  const step = nextStep(incident, t, { canDecide: can(P.approvalsDecide), hasPendingApproval: !!approval });
+  const step = nextStep(incident, t, { canDecide: can(P.approvalsDecide), hasPendingApproval: !!approval, fixApproved });
   const stepTone: CalloutTone = step.tone === "ok" || step.tone === "warn" || step.tone === "bad" || step.tone === "info" ? step.tone : "neutral";
   return (
     <HeroBand glow="bad">
@@ -313,7 +325,7 @@ function IncidentHero({ incident, approval, list, events }: { incident: Incident
         <h1 className="font-display text-[clamp(2.4rem,4.6vw,4.1rem)] font-semibold leading-[1.02] tracking-[-0.035em] text-balance">{headline}</h1>
         <p className="max-w-xl text-lg leading-relaxed text-muted text-pretty">
           {analysis?.summary || incident.description}
-          {others > 0 && <span> {t("home.hero.othersHealthy", { n: others })}</span>}
+          {others > 0 && <span> {others === 1 ? t("home.hero.othersHealthy.one") : t("home.hero.othersHealthy", { n: others })}</span>}
         </p>
         <AiFinding incident={incident} events={events} />
         {approval ? (
@@ -352,9 +364,11 @@ function eventDot(e: TimelineEvent): string {
 }
 
 function IncidentTrace({ incident, events, waiting }: { incident: Incident; events: TimelineEvent[] | undefined; waiting: boolean }) {
-  const t = useT();
-  // The detection itself, then the latest steps.
-  const sorted = events ? sortEvents(events) : [];
+  const { t, language } = useI18n();
+  const { can } = useAuth();
+  // The detection itself, then the latest steps. Repeated and correlated detector signals arrive every few minutes
+  // and would push the AI's own steps out of view; they stay on the incident page.
+  const sorted = events ? sortEvents(events).filter((e) => !SIGNAL_EVENTS.has(e.type)) : [];
   const shown = sorted.length > 9 ? [sorted[0]!, ...sorted.slice(-8)] : sorted;
   const working = incident.status === "INVESTIGATING" || incident.status === "RESOLVING";
   return (
@@ -380,8 +394,8 @@ function IncidentTrace({ incident, events, waiting }: { incident: Incident; even
                   {dot ? <span className={cn("size-2.5 rounded-full", dot)} /> : <span className="size-2.5 rounded-full border-2 border-border-strong" />}
                 </span>
                 <span className={cn("text-[15px] leading-snug", signal ? "text-muted" : "text-fg")}>
-                  {humanizeActions(e.message, t)}
-                  <span className="text-muted"> · {e.actor}</span>
+                  {eventText(e, t, language)}
+                  <span className="text-muted"> · {actorName(e.actor, t)}</span>
                 </span>
               </li>
             );
@@ -393,7 +407,7 @@ function IncidentTrace({ incident, events, waiting }: { incident: Incident; even
                 <LiveDot tone={waiting ? "warn" : "info"} className={cn(!waiting && "bg-ai text-ai")} />
               </span>
               <span className={cn("text-[15px] font-semibold", waiting ? "text-warn" : "text-ai")}>
-                {waiting ? t("home.trace.waiting") : incident.status === "RESOLVING" ? t("next.fixing.title") : t("next.investigating.title")}
+                {waiting ? (can(P.approvalsDecide) ? t("home.trace.waiting") : t("home.trace.waitingOther")) : incident.status === "RESOLVING" ? t("next.fixing.title") : t("next.investigating.title")}
               </span>
             </li>
           )}
@@ -408,6 +422,7 @@ function Impact({ incident, list }: { incident: Incident; list: Service[] }) {
   const affected = incident.affected_services;
   const others = list.filter((s) => !affected.includes(s.name));
   const othersHealthy = others.every((s) => s.status === "healthy");
+  const othersWorst = others.some((s) => s.status === "down") ? "down" : others.some((s) => s.status === "degraded") ? "degraded" : others.some((s) => s.status === "unknown") ? "unknown" : "healthy";
   return (
     <Card className="min-w-0 flex-[1_1_320px] p-5 sm:p-7">
       <h2 className="font-display text-[22px] font-semibold tracking-tight">{t("home.impact.title")}</h2>
@@ -437,10 +452,10 @@ function Impact({ incident, list }: { incident: Incident; list: Service[] }) {
         {others.length > 0 && (
           <li className="flex items-center justify-between gap-3 border-t border-border py-3">
             <span className="flex items-center gap-2.5 text-[13px] text-muted">
-              <Dot tone={othersHealthy ? "ok" : "warn"} />
-              {t("home.impact.others", { n: others.length })}
+              <Dot tone={othersHealthy ? "ok" : othersWorst === "down" ? "bad" : "warn"} />
+              {others.length === 1 ? t("home.impact.others.one") : t("home.impact.others", { n: others.length })}
             </span>
-            <span className={cn("text-[13px]", othersHealthy ? "text-ok" : "text-warn")}>{t(SERVICE_STATUS_KEYS[othersHealthy ? "healthy" : "degraded"])}</span>
+            <span className={cn("text-[13px]", othersHealthy ? "text-ok" : othersWorst === "down" ? "text-bad" : "text-warn")}>{t(SERVICE_STATUS_KEYS[othersWorst])}</span>
           </li>
         )}
       </ul>
@@ -490,18 +505,26 @@ function storySteps(incident: Incident, events: TimelineEvent[], t: Translate): 
   ];
   if (m.cause) {
     const n = incident.ai_analysis ? Math.round(incident.ai_analysis.confidence * 100) : null;
-    steps.push({ key: "cause", at: m.cause.occurred_at, label: t("story.cause"), detail: n !== null ? t("incident.confidence", { n }) : m.cause.actor, dot: "bg-ai" });
+    steps.push({ key: "cause", at: m.cause.occurred_at, label: t("story.cause"), detail: n !== null ? t("incident.confidence", { n }) : actorName(m.cause.actor, t), dot: "bg-ai" });
   }
   if (m.decided) {
     const approved = m.decided.type === "approval_approved";
-    steps.push({ key: "decided", at: m.decided.occurred_at, label: approved ? t("story.approved") : t("story.rejected"), detail: m.decided.actor, dot: "bg-warn" });
+    steps.push({ key: "decided", at: m.decided.occurred_at, label: approved ? t("story.approved") : t("story.rejected"), detail: actorName(m.decided.actor, t), dot: "bg-warn" });
   }
   if (m.executed) {
     const ok = m.executed.type === "remediation_executed";
-    steps.push({ key: "executed", at: m.executed.occurred_at, label: ok ? t("story.fixed") : t("story.fixFailed"), detail: m.executed.actor, dot: ok ? "bg-ok" : "bg-bad" });
+    steps.push({ key: "executed", at: m.executed.occurred_at, label: ok ? t("story.fixed") : t("story.fixFailed"), detail: actorName(m.executed.actor, t), dot: ok ? "bg-ok" : "bg-bad" });
   }
   if (m.resolved) {
-    steps.push({ key: "resolved", at: m.resolved, label: t("story.verified"), detail: incident.affected_services[0] ? t("story.verifiedBody", { service: incident.affected_services[0] }) : "", dot: "bg-ok" });
+    // "Recovery verified" only after a fix that ran; an incident closed by hand is simply resolved, by whom it says.
+    const closedBy = [...events].reverse().find((e) => e.type === "status_changed" && e.data?.to === "RESOLVED")?.actor;
+    // The services the agent checked after the fix (not simply the first affected one).
+    const verified = /Recovery verified: (.+) healthy\.$/.exec(incident.resolution_summary ?? "")?.[1] ?? incident.affected_services[0];
+    steps.push(
+      m.fixed
+        ? { key: "resolved", at: m.resolved, label: t("story.verified"), detail: verified ? t("story.verifiedBody", { service: verified }) : "", dot: "bg-ok" }
+        : { key: "resolved", at: m.resolved, label: t("stage.resolved"), detail: closedBy ? actorName(closedBy, t) : "", dot: "bg-ok" },
+    );
   }
   const railFor: Record<string, string> = { cause: "bg-ai/50", decided: "bg-warn/45", executed: "bg-ok/40", resolved: "bg-ok/40" };
   return steps.map((step, i) => ({ ...step, rail: steps[i + 1] ? railFor[steps[i + 1]!.key] ?? "bg-border-strong" : undefined }));
@@ -510,8 +533,8 @@ function storySteps(incident: Incident, events: TimelineEvent[], t: Translate): 
 function LastIncidentStory() {
   const t = useT();
   const resolved = useQuery({
-    queryKey: keys.incidents({ status: ["RESOLVED"], limit: 3 }),
-    queryFn: () => incidents.search({ status: ["RESOLVED"], limit: 3 }),
+    queryKey: keys.incidents({ status: ["RESOLVED"], sort: "resolved", limit: 3 }),
+    queryFn: () => incidents.search({ status: ["RESOLVED"], sort: "resolved", limit: 3 }),
   });
   const items = Array.isArray(resolved.data?.items) ? resolved.data.items : [];
   const last = items[0];
@@ -524,13 +547,14 @@ function LastIncidentStory() {
   const events = Array.isArray(timeline.data) ? timeline.data : [];
   const steps = storySteps(last, events, t);
   const total = secondsBetween(last.created_at, last.resolved_at);
-  const fix = last.suggested_remediation?.actions[0];
+  const fixed = milestones(last, events).fixed;
+  const fix = fixed ? last.suggested_remediation?.actions[0] : undefined;
   return (
     <section className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div className="space-y-1.5">
           <h2 className="font-display text-[30px] font-semibold leading-tight tracking-[-0.025em]">{t("home.story.title")}</h2>
-          <p className="text-[15px] text-muted">{t("home.story.subtitle")}</p>
+          <p className="text-[15px] text-muted">{fixed ? t("home.story.subtitle") : t("home.story.subtitleOther")}</p>
         </div>
         <Link to="/incidents" className="inline-flex min-h-11 items-center gap-2 text-sm text-muted hover:text-fg">
           {t("home.story.all")}
@@ -555,7 +579,7 @@ function LastIncidentStory() {
           {total !== null && (
             <div className="flex flex-col items-start gap-1.5 sm:items-end">
               <BigValue text={formatSpan(total)} className="text-[56px] text-ok" />
-              <span className="text-[13px] text-muted">{t("home.story.total")}</span>
+              <span className="text-[13px] text-muted">{fixed ? t("home.story.total") : t("home.story.totalResolved")}</span>
             </div>
           )}
         </div>
@@ -602,11 +626,11 @@ function LastIncidentStory() {
                 {t("home.story.fix")} <span className="text-fg">{actionSentence(fix.action, fix.parameters, t)}</span>
               </>
             ) : (
-              last.resolution_summary && humanizeActions(last.resolution_summary, t)
+              last.resolution_summary && resolutionText(last.resolution_summary, t)
             )}
           </p>
           <div className="flex flex-wrap gap-2.5">
-            <Link to={`/incidents/${last.id}`} className="inline-flex h-11 items-center gap-2 rounded-xl border border-border-strong px-4 text-sm font-medium text-fg hover:bg-surface-2">
+            <Link to={`/incidents/${last.id}?tab=report`} className="inline-flex h-11 items-center gap-2 rounded-xl border border-border-strong px-4 text-sm font-medium text-fg hover:bg-surface-2">
               <FileText className="size-4" aria-hidden />
               {t("next.resolved.action")}
             </Link>
@@ -791,8 +815,8 @@ export default function OverviewPage() {
     queryFn: () => approvals.list({ status: "pending", limit: 10 }),
   });
   const lastResolved = useQuery({
-    queryKey: keys.incidents({ status: ["RESOLVED"], limit: 3 }),
-    queryFn: () => incidents.search({ status: ["RESOLVED"], limit: 3 }),
+    queryKey: keys.incidents({ status: ["RESOLVED"], sort: "resolved", limit: 3 }),
+    queryFn: () => incidents.search({ status: ["RESOLVED"], sort: "resolved", limit: 3 }),
   });
   const serviceList = useQuery({ queryKey: keys.services, queryFn: services.list, refetchInterval: 30_000 });
   const list = Array.isArray(serviceList.data) ? serviceList.data : undefined;
@@ -806,14 +830,21 @@ export default function OverviewPage() {
   const pendingItems = Array.isArray(pending.data?.items) ? pending.data.items : [];
   const pendingCount = pending.data?.total ?? 0;
   const approval = primary ? pendingItems.find((a) => a.incident_id === primary.id && a.status === "pending") : undefined;
+  // Between "approve" and the start of the fix the incident still awaits approval, but nobody has to act any more.
+  const primaryApprovals = useQuery({
+    queryKey: keys.approvals({ incident_id: primary?.id }),
+    queryFn: () => approvals.list({ incident_id: primary!.id, limit: 50 }),
+    enabled: !!primary && primary.status === "AWAITING_APPROVAL" && !approval,
+  });
+  const fixApproved = (primaryApprovals.data?.items ?? []).some((a) => a.status === "approved" || a.status === "executing");
   const demoServices = (list ?? []).filter((s) => s.kind === "demo").map((s) => s.name);
   const events = Array.isArray(timeline.data) ? timeline.data : undefined;
 
   return (
     <div className="flex flex-col gap-12">
-      {serviceList.error ? (
-        <ErrorState error={serviceList.error} onRetry={() => serviceList.refetch()} />
-      ) : !list || !activeItems ? (
+      {serviceList.error || active.error ? (
+        <ErrorState error={serviceList.error ?? active.error} onRetry={() => void (serviceList.error ? serviceList.refetch() : active.refetch())} />
+      ) : !list || !activeItems || (primary && pending.isPending) ? (
         <div className="grid gap-12 py-8 lg:grid-cols-2">
           <div className="space-y-6">
             <Skeleton className="h-4 w-48" />
@@ -824,7 +855,7 @@ export default function OverviewPage() {
           <Skeleton className="h-[420px]" />
         </div>
       ) : primary ? (
-        <IncidentHero incident={primary} approval={approval} list={list} events={events} />
+        <IncidentHero incident={primary} approval={approval} fixApproved={fixApproved} list={list} events={events} />
       ) : (
         <CalmHero list={list} open={active.data?.total} pending={pendingCount} lastResolved={lastResolved.data?.items?.[0]} />
       )}
