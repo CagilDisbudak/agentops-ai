@@ -59,3 +59,25 @@ class AgentStep(Base):
     prompt_tokens: Mapped[int] = mapped_column(default=0)
     completion_tokens: Mapped[int] = mapped_column(default=0)
     error: Mapped[str | None] = mapped_column(Text, default=None)
+
+
+class LLMProviderSettings(Base):
+    """Runtime override of the LLM provider (single row, ``id = 1``), managed from the dashboard.
+
+    The API key is stored encrypted (Fernet, key derived from ``SETTINGS_ENCRYPTION_KEY``) and never returned.
+    ``version`` increases on every change so other replicas notice and rebuild their provider.
+    """
+
+    __tablename__ = "llm_settings"
+    __table_args__ = ({"schema": "agent"},)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    provider: Mapped[str] = mapped_column(String(30))
+    base_url: Mapped[str | None] = mapped_column(String(500), default=None)
+    model: Mapped[str | None] = mapped_column(String(200), default=None)
+    structured_method: Mapped[str] = mapped_column(String(30))
+    temperature: Mapped[float] = mapped_column(default=0.0)
+    api_key_encrypted: Mapped[str | None] = mapped_column(Text, default=None)
+    version: Mapped[int] = mapped_column(default=1)
+    updated_by: Mapped[str] = mapped_column(String(320))
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)

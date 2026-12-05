@@ -8,6 +8,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field, SecretStr, model_validator
 
 from agentops.common.config import BaseServiceSettings
+from agentops.common.secrets_policy import weak_secret_reason
 from agentops.common.security.rbac import Role
 
 
@@ -93,6 +94,24 @@ class AuthSettings(BaseServiceSettings):
             config.users.extend(from_file.users)
             config.service_clients.extend(from_file.service_clients)
         return config
+
+    @model_validator(mode="after")
+    def _enforce_production_secrets(self) -> AuthSettings:
+        """The public development defaults (demo passwords, service-client secrets) must not reach production."""
+        if not self.is_production:
+            return self
+        if self.jwt_private_key is None:
+            raise ValueError("The auth service needs JWT_PRIVATE_KEY or JWT_PRIVATE_KEY_FILE in production")
+        config = self.bootstrap_config()
+        for user in config.users:
+            reason = weak_secret_reason(user.resolved_password().get_secret_value(), min_length=12)
+            if reason:
+                raise ValueError(f"The bootstrap password for {user.email} {reason}")
+        for client in config.service_clients:
+            reason = weak_secret_reason(client.resolved_secret().get_secret_value())
+            if reason:
+                raise ValueError(f"The secret of service client {client.client_id} {reason}")
+        return self
 
 
 @lru_cache

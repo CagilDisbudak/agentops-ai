@@ -3,7 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 
 from agentops.contracts.events import Severity
 from agentops.llm.config import AIServiceSettings
@@ -44,6 +44,17 @@ class AgentSettings(AIServiceSettings):
     verify_interval_seconds: float = Field(default=10.0, gt=0, le=300)
     #: Services remediation proposals may target (anything else is rejected).
     remediation_allowlist: str = "user-service,order-service,payment-service,inventory-service"
+
+    #: Secret material (any string, at least 32 characters) from which the key that encrypts API keys stored
+    #: from the dashboard is derived. Development falls back to JWT_SECRET; production requires it to store keys.
+    settings_encryption_key: SecretStr | None = None
+    #: Optional comma-separated host allowlist for provider URLs set from the dashboard (empty: any host except
+    #: link-local and cloud metadata addresses).
+    llm_allowed_hosts: str = ""
+
+    @property
+    def llm_allowed_host_set(self) -> frozenset[str]:
+        return frozenset(h.strip().lower() for h in self.llm_allowed_hosts.split(",") if h.strip())
 
     @property
     def allowlist(self) -> frozenset[str]:

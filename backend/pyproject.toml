@@ -20,6 +20,7 @@ dependencies = [
     "httpx>=0.28",
     "pyjwt[crypto]>=2.10",
     "argon2-cffi>=23.1",
+    "cryptography>=43",
     "prometheus-client>=0.21",
     # FastAPI >=0.160 ships native OpenTelemetry hooks that call `opentelemetry._logs.get_logger` with the
     # pre-1.46 signature; 1.46 changed it and every request crashes. Remove the cap once FastAPI catches up.
@@ -100,6 +101,9 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S105", "S106", "S107", "S311", "PT011", "PT018", "E501", "ASYNC240"]
+"tests/api/test_agent_provider_settings.py" = ["F811"]
+"tests/api/test_gateway_ws.py" = ["F811"]  # fixtures imported from test_gateway
+"tests/security/test_prompt_injection.py" = ["F811", "RUF001"]  # obfuscated attack strings on purpose  # fixtures imported from test_agent_service
 "migrations/**" = ["E501"]
 "src/agentops/llm/guard.py" = ["E501"]  # long regular expressions
 

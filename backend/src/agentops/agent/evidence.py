@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -27,6 +28,13 @@ class Evidence:
     data: dict[str, Any] = field(default_factory=dict)
 
 
+_FIELD_UNSAFE = re.compile(r"[^A-Za-z0-9_.:+\-]")
+
+
+def _field(value: object) -> str:
+    return _FIELD_UNSAFE.sub("_", str(value))[:80] if value else "-"
+
+
 class EvidenceRegistry:
     def __init__(self, items: list[dict[str, Any]] | None = None) -> None:
         self._items: dict[str, Evidence] = {}
@@ -37,7 +45,7 @@ class EvidenceRegistry:
     def add(self, evidence: Evidence) -> bool:
         if evidence.id in self._items:
             return False
-        _, guard = wrap_untrusted(evidence.source or evidence.kind, evidence.content)
+        _, guard = wrap_untrusted(evidence.source or evidence.kind, f"{evidence.summary}\n{evidence.content}")
         evidence.flagged = guard.flagged
         evidence.flags = list(guard.reasons)
         self._items[evidence.id] = evidence
@@ -74,9 +82,10 @@ class EvidenceRegistry:
         included: list[str] = []
         used = 0
         for evidence in ordered:
+            # Header fields sit outside the untrusted block: keep them to a safe character set.
             header = (
-                f"[{evidence.id}] kind={evidence.kind} service={evidence.service or '-'} "
-                f"at={evidence.observed_at or '-'}"
+                f"[{_field(evidence.id)}] kind={_field(evidence.kind)} service={_field(evidence.service)} "
+                f"at={_field(evidence.observed_at)}"
             )
             block, _ = wrap_untrusted(
                 evidence.source or evidence.kind, f"{evidence.summary}\n{evidence.content}", max_chars=1500

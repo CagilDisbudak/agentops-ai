@@ -8,10 +8,13 @@ refuse to start with insecure defaults.
 from __future__ import annotations
 
 from enum import StrEnum
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from agentops.common.secrets_policy import database_password, weak_secret_reason
 
 INSECURE_DEV_JWT_SECRET = "insecure-development-secret-change-me-0123456789"  # noqa: S105
 
@@ -60,6 +63,9 @@ class BaseServiceSettings(BaseSettings):
     jwt_secret: SecretStr = SecretStr(INSECURE_DEV_JWT_SECRET)
     jwt_private_key: SecretStr | None = None
     jwt_public_key: str | None = None
+    #: PEM files (RS256): the private key is mounted into the auth service only, the public key everywhere.
+    jwt_private_key_file: Path | None = None
+    jwt_public_key_file: Path | None = None
     jwt_issuer: str = "agentops-auth"
     jwt_audience: str = "agentops"
     access_token_ttl_seconds: int = Field(default=900, ge=60, le=24 * 3600)
@@ -85,15 +91,32 @@ class BaseServiceSettings(BaseSettings):
         return self.environment == Environment.PRODUCTION
 
     @model_validator(mode="after")
+    def _load_key_files(self) -> BaseServiceSettings:
+        if self.jwt_public_key_file is not None and not self.jwt_public_key:
+            self.jwt_public_key = self.jwt_public_key_file.read_text()
+        if self.jwt_private_key_file is not None and self.jwt_private_key is None:
+            self.jwt_private_key = SecretStr(self.jwt_private_key_file.read_text())
+        return self
+
+    @model_validator(mode="after")
     def _enforce_production_safety(self) -> BaseServiceSettings:
         if not self.is_production:
             return self
-        if self.jwt_algorithm == "HS256":
-            secret = self.jwt_secret.get_secret_value()
-            if secret == INSECURE_DEV_JWT_SECRET or len(secret) < 32:
-                raise ValueError("JWT_SECRET must be a unique value of at least 32 characters in production")
-        elif not self.jwt_public_key:
-            raise ValueError("JWT_PUBLIC_KEY is required when JWT_ALGORITHM=RS256")
+        # A shared HMAC secret would let every service (including the intentionally breakable demo services)
+        # mint tokens; production signs with a private key held by the auth service alone.
+        if self.jwt_algorithm != "RS256":
+            raise ValueError("JWT_ALGORITHM must be RS256 in production (see SECURITY.md)")
+        if not self.jwt_public_key:
+            raise ValueError("JWT_PUBLIC_KEY or JWT_PUBLIC_KEY_FILE is required in production")
         if "*" in self.cors_origin_list:
             raise ValueError("Wildcard CORS origins are not allowed in production")
+        if self.service_client_secret is not None:
+            reason = weak_secret_reason(self.service_client_secret.get_secret_value())
+            if reason:
+                raise ValueError(f"SERVICE_CLIENT_SECRET {reason}")
+        password = database_password(self.database_url)
+        if password is not None:
+            reason = weak_secret_reason(password, min_length=12)
+            if reason:
+                raise ValueError(f"The database password in DATABASE_URL {reason}")
         return self

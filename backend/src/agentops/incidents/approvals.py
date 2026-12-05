@@ -14,6 +14,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
+from prometheus_client import Counter
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +39,20 @@ from agentops.incidents.models import ApprovalRequest
 from agentops.incidents.service import IncidentService
 
 logger = get_logger(__name__)
+APPROVAL_OUTCOMES = Counter(
+    "agentops_approval_outcomes_total", "Approval decisions and executions", ["action", "status"]
+)
+
+# Known label combinations start at 0, so increase()/rate() also count the first event after a restart.
+for _action in APPROVAL_REQUIRED_ACTIONS:
+    for _status in (
+        ApprovalStatus.APPROVED,
+        ApprovalStatus.REJECTED,
+        ApprovalStatus.EXPIRED,
+        ApprovalStatus.EXECUTED,
+        ApprovalStatus.FAILED,
+    ):
+        APPROVAL_OUTCOMES.labels(_action, _status.value)
 
 _OPEN = (ApprovalStatus.PENDING.value, ApprovalStatus.APPROVED.value)
 
@@ -194,6 +209,7 @@ class ApprovalService:
             raise ConflictError(f"Approval is {approval.status}; only pending approvals can be decided")
         now = self._clock()
         approval.status = (ApprovalStatus.APPROVED if approve else ApprovalStatus.REJECTED).value
+        APPROVAL_OUTCOMES.labels(approval.action, approval.status).inc()
         approval.decided_at = now
         approval.decided_by = actor.display_name
         approval.decision_comment = comment
@@ -272,6 +288,7 @@ class ApprovalService:
             raise ConflictError("Only the executor of a claimed approval can complete it")
         now = self._clock()
         approval.status = (ApprovalStatus.EXECUTED if success else ApprovalStatus.FAILED).value
+        APPROVAL_OUTCOMES.labels(approval.action, approval.status).inc()
         approval.executed_at = now
         approval.execution_result = result
         self._incidents.repository.add_event(
@@ -300,6 +317,7 @@ class ApprovalService:
     def _expire_if_due(self, approval: ApprovalRequest) -> bool:
         if approval.status in _OPEN and self._clock() >= approval.expires_at:
             approval.status = ApprovalStatus.EXPIRED.value
+            APPROVAL_OUTCOMES.labels(approval.action, approval.status).inc()
             approval.decided_at, approval.decided_by = self._clock(), "system"
             # Announced like a decision, so a waiting agent run resumes and notifications go out.
             self._pending.append(ApprovalDecided(**_event_base(approval), decided_by="system", comment="expired"))

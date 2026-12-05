@@ -14,8 +14,9 @@ AgentOps watches a fleet of microservices, notices when something breaks, lets a
 fix, waits for a human to approve it, applies it safely and checks that the service really recovered. Everything runs
 locally with one command and works fully offline with a deterministic mock LLM — or with OpenAI, LM Studio or Ollama.
 
-> **Status:** phases 1–7 of 8 are complete (backend, AI agent, RAG, MCP, approvals, notifications, dashboard).
-> Phase 8 — Kubernetes manifests and the final security and documentation pass — is next. See [TASKS.md](TASKS.md).
+> **Status:** all eight phases are complete: backend, AI agent, RAG, MCP, approvals, notifications, dashboard,
+> Kubernetes, security review and tests. The full loop is verified on Docker Compose and on Kubernetes (kind).
+> See [TASKS.md](TASKS.md).
 
 ## Contents
 
@@ -24,12 +25,14 @@ locally with one command and works fully offline with a deterministic mock LLM �
 - [Quick start](#quick-start)
 - [Walkthrough: from fault to resolved incident](#walkthrough-from-fault-to-resolved-incident)
 - [Architecture](#architecture)
+- [Run it on Kubernetes](#run-it-on-kubernetes)
+- [Monitoring with Grafana](#monitoring-with-grafana)
 - [Safety by design](#safety-by-design)
 - [Using a real LLM](#using-a-real-llm)
 - [Connecting an MCP client](#connecting-an-mcp-client)
 - [Local development and tests](#local-development-and-tests)
 - [Configuration](#configuration)
-- [Roadmap](#roadmap) · [License](#license)
+- [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](#license)
 
 ## What it does
 
@@ -218,6 +221,31 @@ Kafka events. The design — service boundaries, the end-to-end sequence, the ag
 architecture decisions — is in [ARCHITECTURE.md](ARCHITECTURE.md). Contracts: [HTTP API](docs/api.md) ·
 [Kafka events](docs/events.md) · [database](docs/database.md) · [frontend](docs/frontend.md).
 
+## Run it on Kubernetes
+
+Kustomize manifests deploy the same platform to any cluster: StatefulSets with persistent volumes for the
+datastores, Deployments with probes and resource limits, an Ingress, RBAC and default-deny network policies. Every
+pod passes the `restricted` Pod Security profile, and the MCP server's Kubernetes role can only restart or scale the
+four demo deployments, by name.
+
+```bash
+make k8s-up                       # kind cluster + images + token signing keys + kubectl apply -k k8s/local
+kubectl -n agentops get pods -w
+kubectl -n agentops port-forward svc/dashboard 3000:8080
+```
+
+On Kubernetes the agent's restarts become rollout restarts through the Kubernetes API. `k8s/production` is a template
+for a real cluster (your registry, a git-ignored secrets file, TLS hostname, production mode). Details:
+[k8s/README.md](k8s/README.md).
+
+## Monitoring with Grafana
+
+Two dashboards are provisioned (http://localhost:3001, `admin` / `agentops`): **AgentOps Platform** (traffic,
+latency, errors, CPU, memory, Kafka, active faults) and **AgentOps Incidents & AI Agent** (detection signals by
+outcome, incidents, agent runs and duration, LLM tokens, approvals, MCP tool calls and latency, notifications).
+
+![Grafana: incidents and AI agent](docs/images/readme/grafana-incidents-ai.png)
+
 ## Safety by design
 
 - **No unrestricted execution.** The model only ever receives read-only tools. State-changing actions are executed by
@@ -227,12 +255,18 @@ architecture decisions — is in [ARCHITECTURE.md](ARCHITECTURE.md). Contracts: 
   time; the incident service claims it atomically, so it can be used once even under concurrent calls.
 - **No fabrication.** Evidence gets stable IDs when it is collected; an analysis citing anything else is rejected.
   Reports are composed only from stored facts; verification needs a real healthy snapshot after the action.
-- **Untrusted input.** Logs, documents and incident text are delimited, flagged for injection patterns and capped
-  before they reach the model; capabilities are enforced in code, not in the prompt.
-- **Least privilege.** Docker access goes through a socket proxy (list, logs, restart only) on a private network;
+- **Untrusted input.** Logs, documents and incident text are normalized (no hidden Unicode), delimited in blocks they
+  cannot close, flagged for injection patterns and capped before they reach the model; capabilities are enforced in
+  code, not in the prompt. A dedicated suite (`make test-security`) checks that even a model obeying every injected
+  instruction cannot widen what the agent does.
+- **Least privilege.** Tokens are signed with RS256 and only the auth service holds the private key, so no other
+  service, least of all the breakable demo services, can mint one. The demo services use a database login limited
+  to their own schema. Docker access goes through a socket proxy (list, logs, restart only) on a private network;
   `mcp:write` is a service-only scope; RBAC is re-checked in every service.
 - **Accounts and audit.** Argon2id, 15-minute JWTs, rotating refresh tokens with reuse detection, lockout and rate
-  limits; every login, denial, approval, tool call and remediation is audited with the real client IP.
+  limits; every login, denial, approval, tool call, settings change and remediation is audited with the real client IP.
+- **Safe defaults.** With `ENVIRONMENT=production`, services refuse to start with any public development secret or
+  placeholder. The threat model and a hardening checklist are in [SECURITY.md](SECURITY.md).
 
 ## Using a real LLM
 
@@ -256,8 +290,15 @@ LLM_BASE_URL=http://host.docker.internal:11434/v1
 LLM_MODEL=llama3.1:8b
 ```
 
-Then `docker compose up -d agent-service rag-service` and use *Settings → AI provider → Test connection*. The same
-safeguards apply to every provider.
+Then `docker compose up -d agent-service rag-service` and use *Settings → AI provider → Test connection*.
+
+Administrators can also switch the agent's provider at runtime under *Settings → AI provider → Change provider*,
+test the candidate before saving, and go back to the environment configuration with one click. The change applies
+to the next LLM call without a restart and reaches every agent replica; the API key is encrypted at rest and never
+shown again, and it is never sent to a different server than the one it was entered for. The same safeguards apply
+to every provider.
+
+![Changing the LLM provider at runtime](docs/images/readme/provider-dialog.png)
 
 ## Connecting an MCP client
 
@@ -282,6 +323,8 @@ Requirements: [uv](https://docs.astral.sh/uv/) (installs Python 3.12) and Node.j
 ```bash
 make install            # backend dependencies (all service extras)
 make check              # ruff + mypy --strict + pytest
+make test-security      # prompt-injection resistance suite
+make coverage           # coverage report, fails under 85 %
 make up-infra           # only Postgres, Redis, Kafka, Qdrant, Prometheus, Grafana in Docker
 make migrate            # alembic upgrade head (DATABASE_URL)
 make run-gateway        # also run-auth, run-logs, run-metrics, run-incidents, run-agent, run-rag, run-mcp, run-notifications
@@ -289,7 +332,7 @@ make fe-install && make fe-dev   # dashboard on :5173, proxying /api and /ws to 
 make fe-check           # dashboard type-check + tests
 ```
 
-The backend test suite (≈360 tests) needs no infrastructure — SQLite, fakeredis and an in-memory
+The backend test suite (≈450 tests, 91 % line coverage) needs no infrastructure — SQLite, fakeredis and an in-memory
 event bus — and runs unchanged against real PostgreSQL and Redis with `TEST_DATABASE_URL` / `TEST_REDIS_URL`. It
 includes end-to-end tests that drive a fault through detection, investigation, approval, remediation and resolution
 in-process. The dashboard has its own Vitest + Testing Library suite.
@@ -300,16 +343,19 @@ All services read environment variables; [.env.example](.env.example) documents 
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `ENVIRONMENT` | `development` | `production` refuses default secrets and wildcard CORS |
-| `JWT_SECRET` | dev value | token signing secret — **must be set in production** |
+| `ENVIRONMENT` | `development` | `production` refuses development secrets, HS256 tokens and wildcard CORS |
+| `JWT_PRIVATE_KEY_FILE` / `JWT_PUBLIC_KEY_FILE` | generated | RS256 signing key (auth service only) / verification key (every service); Compose generates them on first start |
+| `POSTGRES_PASSWORD` / `DEMO_DATABASE_PASSWORD` | dev values | platform database login / the demo services' login (demo schema only) |
 | `DEMO_ADMIN_PASSWORD` / `DEMO_ENGINEER_PASSWORD` / `DEMO_VIEWER_PASSWORD` | dev values | demo account passwords |
 | `LLM_PROVIDER` / `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | `mock` | AI provider (see above) |
+| `SETTINGS_ENCRYPTION_KEY` / `LLM_ALLOWED_HOSTS` | — | encrypts API keys entered in the dashboard / restricts provider hosts |
 | `AGENT_AUTO_INVESTIGATE` / `AGENT_AUTO_INVESTIGATE_MIN_SEVERITY` | `true` / `medium` | automatic investigations |
 | `AGENT_REQUEST_APPROVALS` | `true` | request approvals and remediate (`false`: analysis only) |
 | `AGENT_VERIFY_TIMEOUT_SECONDS` | `180` | how long to wait for recovery after an action |
 | `APPROVAL_TTL_SECONDS` | `1800` | how long an approval stays valid |
 | `EMBEDDING_PROVIDER` | `hash` | `hash` (offline) or `openai_compatible` embeddings |
-| `GITHUB_TOKEN` / `GITHUB_REPOSITORIES` | — | GitHub docs import, commits and (approved) issues |
+| `GITHUB_TOKEN` / `GITHUB_REPOSITORIES` | — | GitHub docs import, commits and (approved) issues; with a token only listed repositories |
+| `SETTLE_SECONDS` | `120` | after a resolution, error-rate/latency tails on related services do not open new incidents |
 | `SMTP_HOST` … / `SLACK_WEBHOOK_URL` / `NOTIFY_WEBHOOK_SECRET` | — | notification channels |
 | `DASHBOARD_PORT` / `GATEWAY_PORT` | `3000` / `8000` | host ports |
 
@@ -327,7 +373,9 @@ service's `config.py` under `backend/src/agentops/`.
 | 5 | MCP integration | ✅ Done |
 | 6 | Human approval and remediation | ✅ Done |
 | 7 | Frontend dashboard | ✅ Done |
-| 8 | Kubernetes, runtime LLM settings, security review, documentation | ⏳ Next |
+| 8 | Testing, security review, Kubernetes, Grafana, runtime LLM settings, documentation | ✅ Done |
+
+Next ideas: Kafka SASL/ACLs and Redis ACLs in the bundled setup, a Helm chart, and pushing the CI workflow to GitHub.
 
 ## License
 

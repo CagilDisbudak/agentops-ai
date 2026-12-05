@@ -6,6 +6,7 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
+from prometheus_client import Counter
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,6 +25,11 @@ from agentops.notifications.rules import notification_for, severity_at_least
 from agentops.notifications.senders import DeliveryError, Message, Sender
 
 logger = get_logger(__name__)
+DELIVERIES = Counter("agentops_notification_deliveries_total", "Notification delivery attempts", ["channel", "outcome"])
+# Known label combinations start at 0, so increase()/rate() also count the first event after a restart.
+for _kind in ("webhook", "slack", "email"):
+    for _outcome in ("delivered", "retrying", "failed"):
+        DELIVERIES.labels(_kind, _outcome)
 
 
 def _visible_to(principal: Principal) -> Any:
@@ -290,15 +296,18 @@ class DeliveryWorker:
             delivery.attempts += 1
             delivery.updated_at = utcnow()
             if error is None:
+                DELIVERIES.labels(kind, "delivered").inc()
                 delivery.status, delivery.delivered_at, delivery.response_status = "delivered", utcnow(), status
                 delivery.last_error = None
             else:
                 delivery.last_error, delivery.response_status = str(error)[:2000], error.status
                 if error.retryable and delivery.attempts < self._settings.delivery_max_attempts:
                     delivery.status = "pending"
+                    DELIVERIES.labels(kind, "retrying").inc()
                     delivery.next_attempt_at = utcnow() + timedelta(seconds=self._retry_delay(delivery.attempts))
                 else:
                     delivery.status = "failed"
+                    DELIVERIES.labels(kind, "failed").inc()
                 logger.warning(
                     "notification_delivery_failed",
                     delivery_id=str(delivery_id),

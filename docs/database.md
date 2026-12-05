@@ -1,6 +1,6 @@
 # Database Schemas
 
-One PostgreSQL 16 server. Each service owns exactly one schema (two for auth). Services never query a schema they do not own; cross-service data is obtained through HTTP APIs or Kafka events. Migrations live in `backend/migrations` (Alembic). All timestamps are `timestamptz` in UTC. Primary keys are UUIDv4 unless noted.
+One PostgreSQL 16 server. Each service owns exactly one schema (two for auth). The demo services connect as `agentops_demo`, a login limited to the `demo` schema (plus read access to `public.alembic_version`), created by migration `0008` from `DEMO_DATABASE_PASSWORD`. Services never query a schema they do not own; cross-service data is obtained through HTTP APIs or Kafka events. Migrations live in `backend/migrations` (Alembic). All timestamps are `timestamptz` in UTC. Primary keys are UUIDv4 unless noted.
 
 ## `auth` (Auth Service)
 
@@ -186,6 +186,7 @@ Migration `0004`.
 - `agent_runs`: `id`, `incident_id`, `incident_key`, `trigger` (`auto`, `manual`), `triggered_by`, `status` (`running`, `awaiting_approval`, `completed`, `failed`, `timed_out`, `cancelled`), `provider`, `model`, `iterations`, `tool_calls`, `prompt_tokens`, `completion_tokens`, `tokens_estimated` (true when the provider reports no usage and tokens are estimated), `started_at`, `finished_at`, `error`, `result` jsonb (`analysis`, `remediation`, `rejected_actions`, `approvals`, `executions`, `verification`, `outcome`). Indexes on `incident_id`, `status`, `started_at`. Tokens and tool calls accumulate across the segments of a paused run; `finished_at` stays empty while `awaiting_approval`. Runs still `running` when the service starts are marked `failed` ("Interrupted by a service restart"); `awaiting_approval` runs survive restarts with the PostgreSQL checkpointer (with `CHECKPOINTER=memory` they are marked failed).
 - `agent_steps`: `id`, `run_id` FK (cascade), `seq`, `node`, `kind` (`node`, `tool_call`, `llm_call`), `name`, `status`, `started_at`, `finished_at`, `duration_ms`, `input` jsonb (truncated), `output` jsonb (truncated), `prompt_tokens`, `completion_tokens`, `error`. Index `(run_id, seq)`.
 - LangGraph checkpoint tables (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, `checkpoint_migrations`) are created and migrated by `langgraph-checkpoint-postgres` on service startup (connection `search_path=agent`). Alembic ignores them (`migrations/env.py`), and downgrading `0004` drops the schema with `CASCADE`.
+- `llm_settings` (migration `0007`): one row (`id = 1`) with the runtime provider override: `provider` (`mock`, `openai_compatible`, or `environment` after a reset), `base_url`, `model`, `structured_method`, `temperature`, `api_key_encrypted` (Fernet token, never returned), `version` (incremented on every change; replicas compare it before each run), `updated_by`, `updated_at`.
 
 ## `rag` (RAG Service)
 

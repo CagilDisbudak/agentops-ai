@@ -124,12 +124,16 @@ class WebSocketHub:
         codec: TokenCodec,
         *,
         max_connections: int,
+        max_connections_per_user: int = 20,
         queue_size: int,
         heartbeat_seconds: float,
         auth_timeout_seconds: float,
     ) -> None:
         self._codec = codec
         self._max_connections = max_connections
+        self._max_per_user = max_connections_per_user
+        #: Sockets accepted but not yet authenticated count against the global limit too.
+        self._pending = 0
         self._queue_size = queue_size
         self._heartbeat = heartbeat_seconds
         self._auth_timeout = auth_timeout_seconds
@@ -164,25 +168,33 @@ class WebSocketHub:
         return Principal.from_claims(claims), claims
 
     async def handle(self, websocket: WebSocket) -> None:
-        if len(self.connections) >= self._max_connections:
+        if len(self.connections) + self._pending >= self._max_connections:
             await websocket.close(code=CLOSE_TRY_AGAIN_LATER, reason="Too many connections")
             return
-        await websocket.accept()
-        token = websocket.query_params.get("token")
+        self._pending += 1
         try:
-            if token is None:
-                first = await asyncio.wait_for(websocket.receive_json(), self._auth_timeout)
-                token = ClientMessage.model_validate(first).token
-            principal, claims = self._authenticate(token)
-        except (
-            TimeoutError,
-            ValidationError,
-            AppError,
-            WebSocketDisconnect,
-            json.JSONDecodeError,
-            ValueError,
-        ):
-            await self._safe_close(websocket, CLOSE_POLICY_VIOLATION, "Authentication required")
+            await websocket.accept()
+            token = websocket.query_params.get("token")
+            try:
+                if token is None:
+                    first = await asyncio.wait_for(websocket.receive_json(), self._auth_timeout)
+                    token = ClientMessage.model_validate(first).token
+                principal, claims = self._authenticate(token)
+            except (
+                TimeoutError,
+                ValidationError,
+                AppError,
+                WebSocketDisconnect,
+                json.JSONDecodeError,
+                ValueError,
+            ):
+                await self._safe_close(websocket, CLOSE_POLICY_VIOLATION, "Authentication required")
+                return
+        finally:
+            self._pending -= 1
+        # One user cannot take every slot and lock others out of live updates.
+        if sum(1 for c in self.connections if c.principal.subject == principal.subject) >= self._max_per_user:
+            await self._safe_close(websocket, CLOSE_TRY_AGAIN_LATER, "Too many connections for this user")
             return
 
         conn = ClientConnection(websocket, principal, claims, asyncio.Queue(maxsize=self._queue_size))
@@ -309,6 +321,12 @@ class KafkaFanoutListener:
                 delay = backoff_delay(attempt, base=1.0, maximum=30.0)
                 attempt += 1
                 logger.warning("ws_fanout_error", error=str(exc), retry_in=round(delay, 2))
+                await asyncio.sleep(delay)
+            except Exception as exc:
+                # A bug must not silently end live updates for every client until the gateway restarts.
+                delay = backoff_delay(attempt, base=1.0, maximum=30.0)
+                attempt += 1
+                logger.exception("ws_fanout_crashed", error=f"{type(exc).__name__}: {exc}", retry_in=round(delay, 2))
                 await asyncio.sleep(delay)
             finally:
                 self.connected = False

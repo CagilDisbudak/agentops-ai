@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agentops
+  labels:
+    # Pod Security Admission: every pod (datastores included) satisfies the "restricted" profile: non-root,
+    # no privilege escalation, all capabilities dropped, RuntimeDefault seccomp.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

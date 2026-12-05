@@ -217,6 +217,7 @@ flowchart LR
 - **Log rules** (database connection failures, repeated exceptions) count matching records in a Redis sorted-set sliding window; repeated exceptions are grouped by a fingerprint of service, exception type and the message with volatile tokens (UUIDs, numbers) removed. The matching log rows become incident evidence.
 - **Cooldowns** per rule and service throttle repeats; a repeat after the cooldown deduplicates into the open incident.
 - **Correlation** uses the dependency graph from the metrics service (read with a client-credentials token): a 5xx spike in `order-service` joins an open `payment-service` database incident instead of opening a second one.
+- **Settling** (`SETTLE_SECONDS`, default 120): rate-window rules (5xx rate, latency) keep breaching for up to one window after the cause is fixed, typically on the callers of the repaired service. Such a breach is not turned into a new incident when it started before a related incident was resolved and the resolution is recent; the rule is re-armed, so a breach that outlasts the settling period, or starts after the fix, opens an incident as usual.
 - **MTTD** = incident creation − first breaching observation; **MTTR** = resolution − creation.
 
 ## 6. AI Agent Design
@@ -283,6 +284,13 @@ RemediationPlan
 | `mock` (default) | Deterministic, evidence-driven responses. No network. Used in tests and the offline demo. |
 | `openai_compatible` | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`. Works with OpenAI, LM Studio (`http://host.docker.internal:1234/v1`), Ollama (`http://ollama:11434/v1`), vLLM, OpenRouter, Azure-compatible gateways. |
 
+The environment is the baseline; an administrator can switch the agent's provider at runtime (`PUT /agent/settings`,
+Settings → AI provider). The workflow holds a switchable provider, so the change applies to the next LLM call without
+a restart; the override is stored in `agent.llm_settings` with a version that every replica checks before a run. The
+API key is write-only and encrypted (Fernet, key derived from `SETTINGS_ENCRYPTION_KEY`); a stored key is never sent
+to a different origin, and provider URLs refuse credentials, link-local and cloud-metadata addresses (private
+addresses stay allowed for local model servers; `LLM_ALLOWED_HOSTS` narrows them further).
+
 ### 6.5 Implementation status (Phase 4)
 
 - Implemented nodes: `intake → identify_services → collect_evidence → search_history → retrieve_docs → hypothesize ⇄ evaluate → recommend → finalize`. `finalize` stores the analysis on the incident (`PUT /incidents/{ref}/analysis`, timeline event `analysis_ready`) and moves it from `INVESTIGATING` back to `OPEN`; a failed or timed-out run sets the incident to `FAILED`. Since Phase 6 runs with proposed actions continue with the approval loop (6.7); `finalize` remains the path when nothing is proposed or `REQUEST_APPROVALS=false`.
@@ -330,16 +338,16 @@ The notification service turns incident and approval events into in-app notifica
 
 | Concern | Control |
 |---|---|
-| Authentication | Short-lived access JWT (15 min) + rotating refresh token (7 days, stored hashed, family-based reuse detection revokes the whole family). |
+| Authentication | Short-lived access JWT (15 min, RS256: the auth service signs with a private key no other service holds; everyone else verifies with the public key) + rotating refresh token (7 days, stored hashed, family-based reuse detection revokes the whole family). Production refuses HS256 and every public development secret. |
 | Password storage | Argon2id (`argon2-cffi`). |
 | Brute force | Per-IP and per-account rate limits on login; account lockout after repeated failures. |
 | Authorization | RBAC: `admin`, `engineer`, `viewer` mapped to fine-grained permissions (`incidents:read`, `approvals:decide`, `mcp:write`, ...). Enforced in every service. |
 | Service identity | Client-credentials flow issues service tokens with explicit scopes (e.g. agent: `mcp:read mcp:write`). |
 | MCP | Bearer token required on Streamable HTTP (`401`/`403` before any MCP processing); read tools need `mcp:read`; write tools need `mcp:write` (service-only) and, for system-changing tools, an approved, unexpired, unused approval whose action and parameters match exactly (claimed atomically, single use). Read tools forward the caller's own token. Every call is audited. |
-| Remediation blast radius | Runtime adapters only act on services in `REMEDIATION_ALLOWLIST` and only see the platform's own containers/pods; no shell, exec, image or volume operations exist in the code. Docker access goes through a socket proxy (container list/inspect/logs + restart only) on an internal network shared with the MCP server alone; Kubernetes access is a namespaced Role. |
-| Prompt injection | Untrusted content is delimited and labeled; injection heuristics flag suspicious content; the model never holds write capability; tool arguments are schema-validated. |
+| Remediation blast radius | Runtime adapters only act on services in `REMEDIATION_ALLOWLIST`, only see the platform's own containers/pods and only return logs of allowlisted (demo) pods; the demo services use a database login limited to their schema; no shell, exec, image or volume operations exist in the code. Docker access goes through a socket proxy (container list/inspect/logs + restart only) on an internal network shared with the MCP server alone; Kubernetes access is a namespaced Role. |
+| Prompt injection | Untrusted content is delimited in blocks it cannot close (also against spacing and case variants) and labeled; Unicode is NFKC-normalized and invisible format characters removed; heuristics (override phrasing in several languages, chat-template tokens, role markers, approval bypass, analysis steering, encoded payloads, exfiltration) flag content; evidence headers outside the blocks are sanitized; the model never holds write capability; tool arguments are schema-validated. `tests/security` checks that an obedient model cannot widen what the agent does. |
 | Audit | Every login, permission denial, approval decision, MCP tool call and remediation is recorded with actor, outcome and correlation ID. |
-| Secrets | Read from environment / Docker secrets / Kubernetes Secrets; never committed. `.env.example` contains placeholders only. |
+| Secrets | Read from environment / Docker secrets / Kubernetes Secrets; never committed. `.env.example` and `k8s/production/secrets.env.example` contain no values. LLM API keys set from the dashboard are encrypted at rest and never returned. |
 | Transport | TLS termination at the ingress in Kubernetes; CORS restricted to configured origins. The dashboard is served by nginx on the same origin as the API (`/api`, `/ws` proxied) under a strict CSP. |
 | Client IPs | The gateway honours X-Forwarded-For only from `TRUSTED_PROXY_NETWORKS` (the dashboard's nginx); services behind it trust a fixed number of hops, so rate limits and audit records see the real client and direct clients cannot spoof it. |
 
@@ -359,7 +367,8 @@ The notification service turns incident and approval events into in-app notifica
 ## 10. Deployment
 
 - **Local**: `docker compose up --build` (all services + infrastructure + demo environment).
-- **Kubernetes** (planned): manifests under `deploy/k8s` with Deployments, Services, ConfigMaps, Secrets, PVCs for PostgreSQL/Qdrant/Kafka, resource requests/limits, probes, and an Ingress. The MCP server uses a namespaced ServiceAccount whose Role only allows `get/list` on pods and `patch` on allowlisted deployments.
+- **Kubernetes**: Kustomize base in `deploy/` (manifests in `deploy/kubernetes/`) with overlays `k8s/local` (kind, development defaults) and `k8s/production` (registry, secrets file, TLS host, production mode). StatefulSets with PVCs for PostgreSQL, Redis, Kafka and Qdrant; migration and topic Jobs (services wait for migrations with an init container); Deployments with startup/readiness/liveness probes, requests/limits and Prometheus annotations; an Ingress sending `/api` and `/ws` to the gateway and `/` to the dashboard; default-deny network policies. The namespace enforces the `restricted` Pod Security profile. The MCP server's Role allows `get/list` pods, `get` pod logs and `get/patch` only on the allowlisted demo deployments (by name); Prometheus discovers pods with a namespaced Role. See [k8s/README.md](k8s/README.md).
+- **Monitoring**: Grafana dashboards *AgentOps Platform* (traffic, latency, errors, resources, Kafka, faults) and *AgentOps Incidents & AI Agent* (signals by outcome, incidents, agent runs and duration, LLM tokens, approvals, MCP tool calls and latency, notification deliveries) on the services' own metrics.
 
 ## 11. Detailed Contracts
 

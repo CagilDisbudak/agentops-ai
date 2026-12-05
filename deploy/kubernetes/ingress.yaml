@@ -1,0 +1,25 @@
+# Public entry point (ingress-nginx). The overlay sets the host and, for production, TLS.
+# /api and /ws go to the gateway (rate limits, authentication, WebSocket hub); everything else to the UI.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: agentops
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 25m
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: agentops.localhost
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend: { service: { name: api-gateway, port: { name: http } } }
+          - path: /ws
+            pathType: Prefix
+            backend: { service: { name: api-gateway, port: { name: http } } }
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: dashboard, port: { name: http } } }

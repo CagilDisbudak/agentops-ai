@@ -113,6 +113,7 @@ def rag_settings(**overrides: Any) -> RagSettings:
         "chunk_size": 400,
         "chunk_overlap": 40,
         "github_token": SecretStr("gh-token"),
+        "github_repositories": "acme/shop,acme/missing",
     }
     values.update(overrides)
     return RagSettings(**values)
@@ -365,6 +366,14 @@ class TestGithubImport:
             invalid = await env.client.post("/api/v1/knowledge/github", headers=engineer, json=body)
             assert invalid.status_code == 422, body
         assert all(".." not in str(r.url) for r in env.github.requests)
+
+    async def test_token_only_reaches_allowlisted_repositories(self, env: Env, engineer: dict[str, str]) -> None:
+        before = len(env.github.requests)
+        response = await env.client.post(
+            "/api/v1/knowledge/github", headers=engineer, json={"repo": "victim-org/private-repo"}
+        )
+        assert response.status_code == 403 and "GITHUB_REPOSITORIES" in response.json()["detail"]
+        assert len(env.github.requests) == before  # GitHub was never called with the token
 
 
 class TestIncidentIndexing:

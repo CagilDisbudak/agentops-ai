@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from agentops.common.db import Database, utcnow
-from agentops.common.errors import DomainValidationError, NotFoundError, UpstreamError
+from agentops.common.errors import DomainValidationError, NotFoundError, PermissionDeniedError, UpstreamError
 from agentops.common.github import safe_path, validate_ref, validate_repo
 from agentops.common.logging import get_logger
 from agentops.llm.base import ChatMessage, LLMProvider, ReasoningContext, TokenUsage
@@ -321,6 +321,10 @@ class KnowledgeService:
     async def import_github(self, repo: str, *, ref: str | None, path_prefix: str, actor: str | None) -> list[Document]:
         validate_repo(repo)
         validate_ref(ref)
+        if self._settings.github_token and repo.lower() not in self._settings.github_allowed_repositories:
+            raise PermissionDeniedError(
+                f"{repo} is not in GITHUB_REPOSITORIES; the configured GitHub token may only import listed repositories"
+            )
         headers = {"Accept": "application/vnd.github+json"}
         if self._settings.github_token:
             headers["Authorization"] = f"Bearer {self._settings.github_token.get_secret_value()}"

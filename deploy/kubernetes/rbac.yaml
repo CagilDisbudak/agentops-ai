@@ -1,0 +1,72 @@
+# Service accounts. Only the MCP server and Prometheus talk to the Kubernetes API; every other pod runs with a
+# token-less service account.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agentops-app
+automountServiceAccountToken: false
+---
+# MCP server: the runtime adapter behind get_kubernetes_pods, get_pod_logs, restart_demo_service and
+# scale_deployment. Namespace-scoped, and writes are limited by name to the remediation allowlist, so even a
+# compromised MCP server cannot touch the platform's own deployments.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mcp-server
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mcp-server-runtime
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/scale"]
+    resourceNames: ["user-service", "order-service", "payment-service", "inventory-service"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mcp-server-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mcp-server-runtime
+subjects:
+  - kind: ServiceAccount
+    name: mcp-server
+---
+# Prometheus discovers the pods to scrape in this namespace only.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: prometheus-discovery
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "endpoints"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prometheus-discovery
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: prometheus-discovery
+subjects:
+  - kind: ServiceAccount
+    name: prometheus

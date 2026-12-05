@@ -101,12 +101,17 @@ is resolved (or marked `FAILED` / handed back as `OPEN`).
 | GET | `/agent/runs` | `agent:read` | filter `incident_id`, `status` (`running\|awaiting_approval\|completed\|failed\|timed_out\|cancelled`), `limit`, `offset` |
 | GET | `/agent/runs/{id}` | `agent:read` | run with `result` (`analysis`, `remediation`, rejected actions, `approvals`, `executions`, `verification`, `outcome`: `analysis_only\|rejected\|resolved\|failed\|handed_back\|resolved_manually`) and `steps` (one timeline across pause/resume: node / tool_call / llm_call with inputs, outputs, durations, tokens) |
 | GET | `/agent/usage` | `agent:read` | `days` → run counts by status, tokens per day and per provider/model, average duration, `estimated` flag |
-| GET | `/agent/settings` | `agent:read` | provider, model, base URL, limits, remediation allowlist; the API key is never returned (`api_key_configured`) |
-| POST | `/agent/settings/test` | `settings:write` | connectivity check against the configured provider (`503` with the provider error on failure) |
+| GET | `/agent/settings` | `agent:read` | provider, model, base URL, `source` (`environment` or `dashboard`), `version`, `updated_by/at`, `error`, `can_store_api_key`, `allowed_hosts`, limits, remediation allowlist; the API key is never returned (`api_key_configured`) |
+| PUT | `/agent/settings` | `settings:write` | `{provider: mock\|openai_compatible, base_url, model, structured_method, temperature, api_key?, clear_api_key?}` → applied to the next LLM call without a restart and stored for every replica; `422` for invalid URLs (credentials, query, link-local or metadata addresses, hosts outside `LLM_ALLOWED_HOSTS`), for a changed provider origin without re-entering the key, and for an API key when `SETTINGS_ENCRYPTION_KEY` is missing in production |
+| DELETE | `/agent/settings` | `settings:write` | return to the environment configuration (`LLM_*`) |
+| POST | `/agent/settings/test` | `settings:write` | connectivity check: without a body against the active provider, with a `PUT` body against that candidate (nothing is saved); `503` with the provider error on failure |
 
-Configuration is read from the environment (`LLM_*`, `AGENT_*`; see `.env.example`); the dashboard's settings page
-shows it read-only and runs the connection test. Changing the provider at runtime (`PUT /agent/settings` with the API
-key stored encrypted) is not implemented: change the environment and restart the agent service.
+The environment (`LLM_*`, `AGENT_*`; see `.env.example`) is the baseline. An administrator can override the provider
+from the dashboard: the override lives in `agent.llm_settings` (one row, `version` increases on every change, other
+replicas compare it before each run), the API key is encrypted with Fernet using a key derived (HKDF-SHA256) from
+`SETTINGS_ENCRYPTION_KEY` (development falls back to `JWT_SECRET`), and a stored key is reused only for the same
+scheme, host and port. Every change, including refused ones, is audited as `agent.settings.update` /
+`agent.settings.reset`. The RAG service keeps using the environment configuration.
 
 ## RAG Service
 
@@ -118,7 +123,7 @@ key stored encrypted) is not implemented: change the environment and restart the
 | PUT | `/knowledge/documents/{id}` | `knowledge:write` | multipart replace content (metadata kept unless re-sent) → version + 1, old vectors replaced |
 | DELETE | `/knowledge/documents/{id}` | `knowledge:write` | delete document + vectors |
 | POST | `/knowledge/documents/{id}/reindex` | `knowledge:write` | re-chunk and re-embed stored content (e.g. after changing the embedding model) |
-| POST | `/knowledge/github` | `knowledge:write` | `{repo: "owner/name", ref?, path_prefix: "docs/"}` imports `README.md` and Markdown under the prefix; idempotent (unchanged files are skipped); GitHub errors → `502` |
+| POST | `/knowledge/github` | `knowledge:write` | `{repo: "owner/name", ref?, path_prefix: "docs/"}` imports `README.md` and Markdown under the prefix; idempotent (unchanged files are skipped); GitHub errors → `502`; with `GITHUB_TOKEN` set, repositories outside `GITHUB_REPOSITORIES` → `403` (the token never reaches other repositories) |
 | POST | `/knowledge/search` | `knowledge:read` | `{query, top_k, min_score?, filters: {source_types, services, tags}}` → chunks with score and citation (title, section, page, source URI); at most two chunks per document |
 | POST | `/knowledge/ask` | `knowledge:read` | `{question, top_k, filters}` → `{answer, citations, insufficient_context, tokens}`; sources are passed to the model as delimited untrusted text |
 
@@ -145,7 +150,7 @@ Tools (`tools/list` carries `annotations.readOnlyHint` and `_meta["agentops/acce
 | `search_knowledge_base` | read | — | rag-service |
 | `get_incident` | read | — | incident-service (incident + evidence) |
 | `get_kubernetes_pods` | read | — | runtime adapter (Docker: containers of the Compose project reported as pods) |
-| `get_pod_logs` | read | — | runtime adapter |
+| `get_pod_logs` | read | — | runtime adapter; only pods of services in `REMEDIATION_ALLOWLIST` (platform and datastore output is not exposed) |
 | `get_github_commits` | read | — | GitHub, configured repositories only |
 | `create_incident_report` | write | — | incident-service `POST /reports/{ref}` |
 | `restart_demo_service` | write | required | runtime adapter, allowlisted services only |
@@ -173,7 +178,7 @@ and pushed to dashboards over the gateway WebSocket.
 | GET | `/notifications/channels/{id}/deliveries` | `settings:write` | recent deliveries with status, attempts, last error |
 
 Channel configs: webhook `{url, secret_env?}`, Slack `{webhook_url_env}`, email `{recipients[]}`; secrets are named by
-environment variable, never stored. Webhooks are signed: `X-AgentOps-Signature: sha256=<hex HMAC-SHA256(secret,
+environment variable (only `NOTIFY_*` or `SLACK_*` variables), never stored. Webhooks are signed: `X-AgentOps-Signature: sha256=<hex HMAC-SHA256(secret,
 "<X-AgentOps-Timestamp>." + body)>`, plus `X-AgentOps-Event` and `X-AgentOps-Delivery`; receivers should reject
 timestamps older than five minutes. Targets must resolve to public addresses unless listed in
 `WEBHOOK_ALLOWED_PRIVATE_HOSTS`; redirects are not followed. Deliveries are retried with exponential backoff on network

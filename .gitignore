@@ -25,3 +25,7 @@ frontend/dist/
 .DS_Store
 .idea/
 .vscode/
+
+# Kubernetes production secrets (see k8s/production/secrets.env.example)
+k8s/production/secrets.env
+k8s/*/keys/

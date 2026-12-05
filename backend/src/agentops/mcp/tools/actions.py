@@ -127,7 +127,7 @@ def build_action_tools(
         McpTool(
             "get_pod_logs",
             "Pod logs",
-            "Recent stdout/stderr lines of a pod (or Compose container) of the platform.",
+            "Recent stdout/stderr lines of a demo-service pod (or Compose container) in the remediation allowlist.",
             PodLogsInput,
             read,
             get_pod_logs,

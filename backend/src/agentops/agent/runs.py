@@ -18,6 +18,7 @@ from sqlalchemy import func, select, update
 
 from agentops.agent.config import AgentSettings
 from agentops.agent.models import AgentRun, AgentStep
+from agentops.agent.provider_settings import ProviderSettingsStore
 from agentops.agent.workflow import InvestigationWorkflow, RunContext
 from agentops.common.db import Database, utcnow
 from agentops.common.errors import ConflictError, NotFoundError
@@ -40,6 +41,9 @@ from agentops.llm.base import TokenUsage
 logger = get_logger(__name__)
 
 RUNS = Counter("agentops_agent_runs_total", "Agent runs by final status", ["status"])
+# Known label combinations start at 0, so increase()/rate() also count the first event after a restart.
+for _status in ("completed", "failed", "timed_out", "cancelled"):
+    RUNS.labels(_status)
 TOKENS = Counter("agentops_llm_tokens_total", "LLM tokens consumed by the agent", ["provider", "model", "kind"])
 RUN_DURATION = Histogram(
     "agentops_agent_run_duration_seconds", "Agent run duration", buckets=(1, 5, 10, 30, 60, 120, 300, 600)
@@ -140,8 +144,10 @@ class RunService:
         workflow: InvestigationWorkflow,
         graph: Any,
         resumable: bool = True,
+        provider_settings: ProviderSettingsStore | None = None,
     ) -> None:
         self._settings = settings
+        self._provider_settings = provider_settings
         self._db = db
         self._bus = bus
         self._redis = redis
@@ -154,6 +160,9 @@ class RunService:
 
     async def start(self, incident: dict[str, Any], *, trigger: str, actor: str | None) -> AgentRun:
         incident_id = uuid.UUID(incident["id"])
+        if self._provider_settings is not None:
+            # Another replica may have changed the provider from the dashboard.
+            await self._provider_settings.refresh()
         lock = DistributedLock(self._redis, f"agent-run:{incident_id}", ttl_ms=10_000)
         async with lock.hold(timeout=5), self._db.session() as session:
             active = await session.scalar(

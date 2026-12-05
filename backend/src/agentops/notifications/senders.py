@@ -13,6 +13,7 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import smtplib
 import socket
 import ssl
@@ -80,9 +81,14 @@ def verify_signature(secret: str, timestamp: str, body: bytes, signature: str, *
     return hmac.compare_digest(sign(secret, timestamp, body), signature)
 
 
+_ALLOWED_ENV = re.compile(r"^(NOTIFY|SLACK)_[A-Z0-9_]{1,58}$")
+
+
 def env_secret(name: str | None, purpose: str) -> str | None:
     if not name:
         return None
+    if not _ALLOWED_ENV.match(name):  # also guards channels stored before the API rule existed
+        raise DeliveryError(f"{purpose}: {name} is not a NOTIFY_* or SLACK_* variable", retryable=False)
     value = os.environ.get(name)
     if not value:
         raise DeliveryError(f"{purpose}: environment variable {name} is not set", retryable=False)
@@ -213,6 +219,9 @@ def readiness_problems(kind: str, config: dict[str, Any], settings: Notification
     problems = []
     for key in ("secret_env", "webhook_url_env"):
         name = config.get(key)
+        if name and not _ALLOWED_ENV.match(name):
+            problems.append(f"{key} must name a NOTIFY_* or SLACK_* variable")
+            continue
         if name and not os.environ.get(name):
             problems.append(f"environment variable {name} is not set")
     if kind == "email" and not settings.smtp_host:

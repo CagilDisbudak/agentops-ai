@@ -517,6 +517,8 @@ class TestReadAndReportTools:
             pods = (await client.call_tool("get_kubernetes_pods", {})).structured_content
             logs = await client.call_tool("get_pod_logs", {"pod": "agentops-payment-service-1", "tail": 2})
             host = await client.call_tool("get_pod_logs", {"pod": "host-database"})
+            platform = await client.call_tool("get_pod_logs", {"pod": "agentops-auth-service-1"})
+        assert platform.is_error and "only reads the demo services" in platform.content[0].text
         assert [p["name"] for p in pods["pods"]] == ["agentops-auth-service-1", "agentops-payment-service-1"]
         assert [p["restartable"] for p in pods["pods"]] == [False, True]
         assert logs.structured_content["lines"] == ["Database connection failed", "ready"]

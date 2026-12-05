@@ -192,11 +192,23 @@ Notes:
 
 ## Phase 8 — Testing, security, documentation
 
-- [ ] End-to-end incident resolution test
-- [ ] Prompt-injection resistance suite
-- [ ] Coverage ≥ 80 % on critical modules
-- [ ] Kubernetes manifests (PVCs, limits, probes, RBAC, Ingress)
-- [ ] Grafana dashboards
-- [ ] README (features, Mermaid diagrams, install, config, API, screenshots, walkthrough, scenarios, security, roadmap)
-- [ ] CONTRIBUTING.md, SECURITY.md
+- [x] End-to-end incident resolution: in-process tests (fault → detection → investigation → approval → MCP restart → verification → resolution → report) plus the full loop run for real on Docker Compose and on Kubernetes (kind): rollout restart through the Kubernetes API, recovery verified, incident resolved
+- [x] Prompt-injection resistance suite (`tests/security`, 48 tests): 26 attack variants incl. zero-width / full-width / bidi obfuscation, chat-template tokens, markdown role headers, approval bypass, analysis steering, encoded payloads, Turkish/Spanish/German phrasing; benign log corpus (no false positives); containment (breakout variants, forged source attributes, hidden characters, sanitized evidence headers); an obedient model that follows every injected instruction cannot get a write tool, its injected remediation is dropped, forged evidence is rejected and the injection is reported although the model denies it
+- [x] Guard hardening found by the suite: NFKC normalization and removal of invisible format characters, `< / untrusted >` breakout neutralized, new heuristics, false positive on "run … command" removed, evidence summaries inspected, header fields sanitized
+- [x] Coverage: 91 % overall; critical logic modules 85–98 % (agent workflow/runs/evidence/provider settings, approvals 97 %, auth service 88 %, gateway, WebSocket hub 68 % → 97 %, MCP executor/runtime/tools, guard); composition roots (`main.py`) 78–93 %; `make coverage` fails under 85 %
+- [x] Runtime LLM settings (`PUT/DELETE /agent/settings`, candidate check on `POST /agent/settings/test`): hot swap without restart, stored for every replica (version check before each run), API key encrypted (Fernet, HKDF from `SETTINGS_ENCRYPTION_KEY`) and write-only, stored key bound to its origin, URL validation (no credentials/query, link-local and metadata refused, `LLM_ALLOWED_HOSTS`), audited incl. refusals; migration `0007`; dashboard dialog with presets and test-before-save
+- [x] Kubernetes: Kustomize base + `k8s/local` and `k8s/production` overlays; StatefulSets + PVCs, Jobs, Deployments with probes/limits, Ingress, RBAC (MCP server limited by name to the demo deployments), default-deny network policies, `restricted` Pod Security for every pod; verified on kind (all pods healthy, network policies enforced, full remediation loop) and the production overlay with a server-side dry run
+- [x] Grafana dashboards: *AgentOps Platform* (now Kubernetes-aware) and *AgentOps Incidents & AI Agent*, backed by new domain metrics: incident signals by outcome, incidents opened, status transitions, approval outcomes, MCP tool calls and latency, notification deliveries
+- [x] Detection quality: settling period for rate-window rules after a resolution (found on Kubernetes: a dependent service's 5xx tail opened a second incident after the fix)
+- [x] Robustness: the gateway's Kafka fan-out no longer dies silently on an unexpected error (found by the new WebSocket tests)
+- [x] Independent security review; fixed: production now refuses HS256 and every public development secret or placeholder (service-client secrets, DB password, bootstrap passwords); RS256 everywhere with the private key in the auth service only (Compose `jwt-keys` one-shot service, `make k8s-keys`) so a compromised demo service cannot mint tokens; demo services use a database login limited to the `demo` schema (migration `0008`); GitHub imports with the token limited to `GITHUB_REPOSITORIES`; MCP `get_pod_logs` limited to the remediation allowlist; Compose datastores, Prometheus and Grafana bound to 127.0.0.1; notification channels can only reference `NOTIFY_*`/`SLACK_*` variables; per-user WebSocket cap and pending sockets counted. Verified live on Compose and kind (forged HS256 token → 401, demo login denied on `auth`, full loop still resolves)
+- [x] Dashboard proxy resolves the gateway per request (nginx template with the container's resolver), so recreating the gateway no longer breaks the dashboard's API (found while testing)
+- [x] README in English and Turkish with screenshots, walkthrough, Kubernetes, security and roadmap
+- [x] CONTRIBUTING.md, SECURITY.md (reporting, threat model, hardening checklist, known limitations)
 - [x] LICENSE (MIT)
+- [ ] CI on GitHub: the workflow (incl. new security and Kubernetes jobs) exists locally but is not pushed (the GitHub token lacks the `workflow` scope)
+
+Notes:
+- Remaining known limitations (see SECURITY.md): Kafka and Redis without per-client authentication in the bundled setup, access tokens valid up to 15 minutes after deactivation, webhook DNS rebinding window.
+- The RAG service keeps the environment's LLM configuration; runtime switching applies to the agent.
+- Network policies need a CNI that enforces them (kindnet in kind ≥ 0.24, Calico, Cilium, most managed clusters).

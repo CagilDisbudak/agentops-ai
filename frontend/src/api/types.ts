@@ -357,12 +357,34 @@ export interface AgentUsage {
   per_model: { model: string; runs: number; total_tokens: number }[];
 }
 
+export type StructuredMethod = "function_calling" | "json_schema" | "json_mode";
+
+export interface ProviderUpdate {
+  provider: "mock" | "openai_compatible";
+  base_url?: string | null;
+  model?: string | null;
+  structured_method: StructuredMethod;
+  temperature: number;
+  /** Write-only; omit to keep the stored key (same server only). */
+  api_key?: string;
+  clear_api_key?: boolean;
+}
+
 export interface AgentSettings {
   provider: string;
   model: string;
   base_url: string | null;
   api_key_configured: boolean;
-  structured_method: string;
+  structured_method: StructuredMethod;
+  temperature?: number;
+  /** "environment" (LLM_* variables) or "dashboard" (runtime override stored by the agent service). */
+  source: "environment" | "dashboard";
+  version?: number;
+  updated_by?: string | null;
+  updated_at?: string | null;
+  error?: string | null;
+  can_store_api_key?: boolean;
+  allowed_hosts?: string[];
   auto_investigate: boolean;
   auto_investigate_min_severity: Severity;
   max_iterations: number;

@@ -101,6 +101,10 @@ class DetectionEngine:
         wanted = set(kinds)
         return [r for r in await self._rules.enabled_rules() if r.kind in wanted]
 
+    async def rearm(self, fingerprint: str) -> None:
+        """Let a rule fire again on its next breach (its signal was not turned into an incident)."""
+        await self._state.release_cooldown(fingerprint)
+
     async def on_snapshot(self, snapshot: MetricsSnapshot) -> tuple[list[Signal], list[Recovery]]:
         signals: list[Signal] = []
         recoveries: list[Recovery] = []

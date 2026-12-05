@@ -33,6 +33,13 @@ class RagSettings(AIServiceSettings):
     github_api_url: str = "https://api.github.com"
     github_token: SecretStr | None = None
     github_max_files: int = Field(default=25, ge=1, le=200)
+    #: Repositories (``owner/name``, comma-separated) that may be imported with GITHUB_TOKEN. Without a token any
+    #: public repository can be imported; with one, only these, so the token cannot expose other private repos.
+    github_repositories: str = ""
+
+    @property
+    def github_allowed_repositories(self) -> frozenset[str]:
+        return frozenset(r.strip().lower() for r in self.github_repositories.split(",") if r.strip())
 
     incident_service_url: str = "http://incident-service:8004"
     incident_consumer_group: str = "rag-service.incidents"

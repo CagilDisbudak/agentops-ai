@@ -39,6 +39,15 @@ class RuntimeAdapter(Protocol):
     async def aclose(self) -> None: ...
 
 
+def _require_logs_allowed(service: str | None, allowlist: frozenset[str]) -> None:
+    """Raw container output of platform services and datastores is not exposed: only the demo environment."""
+    if service not in allowlist:
+        raise ToolExecutionError(
+            f"Logs of {service or 'this pod'} are not available: get_pod_logs only reads the demo services in "
+            "REMEDIATION_ALLOWLIST (platform logs are in the log service)"
+        )
+
+
 def _require_allowed(service: str, allowlist: frozenset[str]) -> None:
     if service not in allowlist:
         raise ToolExecutionError(f"{service} is not in the remediation allowlist ({', '.join(sorted(allowlist))})")
@@ -137,6 +146,7 @@ class DockerRuntime:
         match = next((c for c in await self._containers() if self._pod(c)["name"] == pod), None)
         if match is None:
             raise ToolExecutionError(f"No container named {pod} in project {self._project}")
+        _require_logs_allowed(self._pod(match)["service"], self._allowlist)
         params: dict[str, Any] = {"stdout": "1", "stderr": "1", "tail": str(tail), "timestamps": "1"}
         if since_seconds:
             params["since"] = str(int(datetime.now(UTC).timestamp()) - since_seconds)
@@ -261,6 +271,7 @@ class KubernetesRuntime:
         match = next((p for p in await self._pods() if p["name"] == pod), None)
         if match is None:
             raise ToolExecutionError(f"No pod named {pod} matching {self._selector} in {self._namespace}")
+        _require_logs_allowed(match["service"], self._allowlist)
         params: dict[str, Any] = {"tailLines": str(tail), "timestamps": "true"}
         if since_seconds:
             params["sinceSeconds"] = str(since_seconds)

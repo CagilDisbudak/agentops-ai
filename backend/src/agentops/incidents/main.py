@@ -34,7 +34,7 @@ from agentops.incidents.api import approvals_router, incidents_router, reports_r
 from agentops.incidents.approvals import ApprovalService
 from agentops.incidents.config import IncidentSettings, get_settings
 from agentops.incidents.detection import DetectionEngine, DetectionState
-from agentops.incidents.service import CachedRuleProvider, IncidentManager, RuleService
+from agentops.incidents.service import CachedRuleProvider, IncidentManager, RuleService, SignalAction
 from agentops.incidents.topology import MetricsServiceTopology, StaticTopology, TopologyProvider
 
 logger = get_logger(__name__)
@@ -104,6 +104,7 @@ def build_container(
             bus=bus,
             topology=topology,
             correlation_window_seconds=settings.correlation_window_seconds,
+            settle_seconds=settings.settle_seconds,
             max_evidence_per_incident=settings.max_evidence_per_incident,
         ),
         topology=topology,
@@ -121,7 +122,10 @@ def detection_handler(container: IncidentContainer) -> Callable[[EventEnvelope],
         else:
             raise NonRetryableError(f"Unexpected event type {envelope.event_type}")
         for signal in signals:
-            await container.manager.handle_signal(signal)
+            outcome = await container.manager.handle_signal(signal)
+            if outcome.action == SignalAction.SETTLING:
+                # Re-arm the rule: if the breach outlasts the settling period, the next check opens an incident.
+                await container.engine.rearm(signal.fingerprint)
 
     return handle
 

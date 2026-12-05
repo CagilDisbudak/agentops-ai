@@ -1,0 +1,64 @@
+# AgentOps on Kubernetes: the base (manifests in deploy/kubernetes/). Deploy an overlay, not this directly:
+#   kubectl apply -k k8s/local        # kind / Docker Desktop / minikube, development defaults
+#   kubectl apply -k k8s/production   # template: your registry, secrets and hostname
+#
+# The base lives in deploy/ so the Grafana, Kafka and bootstrap files shared with Docker Compose are used as
+# they are (kustomize only loads files below the kustomization's own directory). See k8s/README.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: agentops
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: agentops
+    includeSelectors: false
+    includeTemplates: true
+
+resources:
+  - kubernetes/namespace.yaml
+  - kubernetes/rbac.yaml
+  - kubernetes/config.yaml
+  - kubernetes/datastores.yaml
+  - kubernetes/monitoring.yaml
+  - kubernetes/jobs.yaml
+  - kubernetes/platform.yaml
+  - kubernetes/demo.yaml
+  - kubernetes/dashboard.yaml
+  - kubernetes/ingress.yaml
+  - kubernetes/network-policies.yaml
+
+configMapGenerator:
+  - name: auth-bootstrap
+    files:
+      - bootstrap.json=bootstrap/bootstrap.json
+  - name: kafka-topics
+    files:
+      - create-topics.sh=kafka/create-topics.sh
+  - name: prometheus-config
+    files:
+      - prometheus.yml=kubernetes/prometheus.yml
+  - name: grafana-datasources
+    files:
+      - prometheus.yml=grafana/provisioning/datasources/prometheus.yml
+  - name: grafana-dashboard-providers
+    files:
+      - dashboards.yml=grafana/provisioning/dashboards/dashboards.yml
+  - name: grafana-dashboards
+    files:
+      - grafana/dashboards/agentops-platform.json
+      - grafana/dashboards/agentops-incidents-ai.json
+
+images:
+  - { name: agentops/auth-service, newTag: local }
+  - { name: agentops/api-gateway, newTag: local }
+  - { name: agentops/log-service, newTag: local }
+  - { name: agentops/metrics-service, newTag: local }
+  - { name: agentops/incident-service, newTag: local }
+  - { name: agentops/agent-service, newTag: local }
+  - { name: agentops/rag-service, newTag: local }
+  - { name: agentops/mcp-server, newTag: local }
+  - { name: agentops/notification-service, newTag: local }
+  - { name: agentops/demo-service, newTag: local }
+  - { name: agentops/migrate, newTag: local }
+  - { name: agentops/dashboard, newTag: local }

@@ -117,6 +117,15 @@ class IncidentRepository:
         stmt = select(Incident).where(*conditions).order_by(Incident.created_at.desc()).limit(limit).offset(offset)
         return list((await self.session.execute(stmt)).scalars()), total
 
+    async def resolved_since(self, since: datetime) -> list[Incident]:
+        stmt = (
+            select(Incident)
+            .where(Incident.status == IncidentStatus.RESOLVED.value, Incident.resolved_at >= since)
+            .order_by(Incident.resolved_at.desc())
+            .limit(50)
+        )
+        return list((await self.session.execute(stmt)).scalars())
+
     async def created_or_resolved_since(self, since: datetime) -> list[Incident]:
         stmt = select(Incident).where(or_(Incident.created_at >= since, Incident.resolved_at >= since)).limit(5000)
         return list((await self.session.execute(stmt)).scalars())

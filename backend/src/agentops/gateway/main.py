@@ -77,6 +77,7 @@ def build_container(
         hub=WebSocketHub(
             TokenCodec.from_settings(settings),
             max_connections=settings.ws_max_connections,
+            max_connections_per_user=settings.ws_max_connections_per_user,
             queue_size=settings.ws_queue_size,
             heartbeat_seconds=settings.ws_heartbeat_seconds,
             auth_timeout_seconds=settings.ws_auth_timeout_seconds,

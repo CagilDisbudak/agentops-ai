@@ -1,0 +1,63 @@
+# Production template. Before applying:
+#   1. Build and push the images (see k8s/README.md) and set newName/newTag below.
+#   2. cp secrets.env.example secrets.env and fill in strong, unique values (secrets.env is git-ignored).
+#   3. Set your hostname, TLS secret and pod CIDR in the patches below.
+#   kubectl apply -k k8s/production
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: agentops
+
+resources:
+  - ../../deploy
+
+# The token signing key pair: `make k8s-keys` creates keys/jwt.pem (private) and keys/jwt-public.pem (both
+# git-ignored). Only auth-service mounts the private key.
+configMapGenerator:
+  - name: jwt-public
+    files:
+      - jwt.pem=keys/jwt-public.pem
+
+secretGenerator:
+  - name: jwt-private
+    files:
+      - jwt.pem=keys/jwt.pem
+  - name: agentops-secrets
+    envs:
+      - secrets.env
+
+images:
+  - { name: agentops/auth-service, newName: registry.example.com/agentops/auth-service, newTag: "0.1.0" }
+  - { name: agentops/api-gateway, newName: registry.example.com/agentops/api-gateway, newTag: "0.1.0" }
+  - { name: agentops/log-service, newName: registry.example.com/agentops/log-service, newTag: "0.1.0" }
+  - { name: agentops/metrics-service, newName: registry.example.com/agentops/metrics-service, newTag: "0.1.0" }
+  - { name: agentops/incident-service, newName: registry.example.com/agentops/incident-service, newTag: "0.1.0" }
+  - { name: agentops/agent-service, newName: registry.example.com/agentops/agent-service, newTag: "0.1.0" }
+  - { name: agentops/rag-service, newName: registry.example.com/agentops/rag-service, newTag: "0.1.0" }
+  - { name: agentops/mcp-server, newName: registry.example.com/agentops/mcp-server, newTag: "0.1.0" }
+  - { name: agentops/notification-service, newName: registry.example.com/agentops/notification-service, newTag: "0.1.0" }
+  - { name: agentops/demo-service, newName: registry.example.com/agentops/demo-service, newTag: "0.1.0" }
+  - { name: agentops/migrate, newName: registry.example.com/agentops/migrate, newTag: "0.1.0" }
+  - { name: agentops/dashboard, newName: registry.example.com/agentops/dashboard, newTag: "0.1.0" }
+
+patches:
+  # Production mode: services refuse default secrets and wildcard CORS at startup.
+  - target: { kind: ConfigMap, name: agentops-config }
+    patch: |-
+      - { op: replace, path: /data/ENVIRONMENT, value: production }
+      - { op: replace, path: /data/CORS_ORIGINS, value: "https://agentops.example.com" }
+      - { op: replace, path: /data/DASHBOARD_URL, value: "https://agentops.example.com" }
+      - { op: replace, path: /data/TRUSTED_PROXY_NETWORKS, value: "10.0.0.0/8" }
+  - target: { kind: Ingress, name: agentops }
+    patch: |-
+      - { op: replace, path: /spec/rules/0/host, value: agentops.example.com }
+      - op: add
+        path: /spec/tls
+        value: [{ hosts: [agentops.example.com], secretName: agentops-tls }]
+      - op: add
+        path: /metadata/annotations/nginx.ingress.kubernetes.io~1force-ssl-redirect
+        value: "true"
+  # Two gateway replicas: rate limits and WebSocket fan-out work across instances (Redis, Kafka without group).
+  - target: { kind: Deployment, name: api-gateway }
+    patch: |-
+      - { op: replace, path: /spec/replicas, value: 2 }

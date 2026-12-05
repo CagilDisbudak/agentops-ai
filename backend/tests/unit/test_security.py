@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import SecretStr
 
+from agentops.auth.keys import ensure_key_pair
 from agentops.common.config import BaseServiceSettings, Environment
 from agentops.common.errors import AuthenticationError
 from agentops.common.security.passwords import PasswordHasher
@@ -146,19 +149,96 @@ class TestPasswordHasher:
         assert strong.needs_rehash(weak.hash("Correct-Horse-1"))
 
 
-class TestProductionSafety:
-    def test_default_secret_rejected_in_production(self) -> None:
-        with pytest.raises(ValueError, match="JWT_SECRET"):
-            BaseServiceSettings(environment=Environment.PRODUCTION)
+@pytest.fixture(scope="module")
+def jwt_keys(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    directory = tmp_path_factory.mktemp("jwt")
+    ensure_key_pair(directory / "private.pem", directory / "public.pem")
+    return directory / "private.pem", directory / "public.pem"
 
-    def test_wildcard_cors_rejected_in_production(self) -> None:
-        with pytest.raises(ValueError, match="CORS"):
-            BaseServiceSettings(environment=Environment.PRODUCTION, jwt_secret=SecretStr("s" * 40), cors_origins="*")
+
+class TestProductionSafety:
+    STRONG_DB = "postgresql+asyncpg://agentops:Zr8u2pQm7Lx4Vn1sKd9w@db:5432/agentops"
+
+    @pytest.fixture
+    def keys(self, jwt_keys: tuple[Path, Path]) -> tuple[Path, Path]:
+        return jwt_keys
+
+    def production(self, keys: tuple[Path, Path], **overrides: Any) -> dict[str, Any]:
+        return {
+            "environment": Environment.PRODUCTION,
+            "jwt_algorithm": "RS256",
+            "jwt_public_key_file": keys[1],
+            "database_url": self.STRONG_DB,
+            **overrides,
+        }
+
+    def test_shared_hmac_secret_is_refused_in_production(self) -> None:
+        with pytest.raises(ValueError, match="RS256"):
+            BaseServiceSettings(environment=Environment.PRODUCTION, jwt_secret=SecretStr("s" * 64))
 
     def test_rs256_requires_public_key(self) -> None:
         with pytest.raises(ValueError, match="PUBLIC_KEY"):
             BaseServiceSettings(environment=Environment.PRODUCTION, jwt_algorithm="RS256")
 
-    def test_valid_production_settings(self) -> None:
-        settings = BaseServiceSettings(environment=Environment.PRODUCTION, jwt_secret=SecretStr("s" * 40))
+    def test_wildcard_cors_rejected_in_production(self, keys: tuple[Path, Path]) -> None:
+        with pytest.raises(ValueError, match="CORS"):
+            BaseServiceSettings(**self.production(keys, cors_origins="*"))
+
+    @pytest.mark.parametrize(
+        "secret", ["dev-agent-service-secret", "replace-with-a-long-random-value-of-at-least-32-characters", "short"]
+    )
+    def test_weak_service_client_secrets_are_refused(self, keys: tuple[Path, Path], secret: str) -> None:
+        with pytest.raises(ValueError, match="SERVICE_CLIENT_SECRET"):
+            BaseServiceSettings(**self.production(keys, service_client_secret=SecretStr(secret)))
+
+    @pytest.mark.parametrize("password", ["agentops", "change-me", "abc"])
+    def test_weak_database_passwords_are_refused(self, keys: tuple[Path, Path], password: str) -> None:
+        url = f"postgresql+asyncpg://agentops:{password}@db:5432/agentops"
+        with pytest.raises(ValueError, match="database password"):
+            BaseServiceSettings(**self.production(keys, database_url=url))
+
+    def test_valid_production_settings_load_keys_from_files(self, keys: tuple[Path, Path]) -> None:
+        settings = BaseServiceSettings(
+            **self.production(keys, service_client_secret=SecretStr("q" * 8 + "Xk2mP9vR4tL7nB3s"))
+        )
         assert settings.is_production
+        assert settings.jwt_public_key and "BEGIN PUBLIC KEY" in settings.jwt_public_key
+        verifier = TokenCodec.from_settings(settings)
+        assert verifier.signing_key is None  # services other than auth cannot mint tokens
+
+    def test_auth_service_needs_private_key_and_strong_bootstrap_secrets(
+        self, keys: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from agentops.auth.config import AuthSettings
+
+        users = [{"email": "admin@example.com", "password_env": "ADMIN_PW", "role": "admin"}]
+        clients = [{"client_id": "agent-service", "client_secret_env": "AGENT_SECRET", "scopes": ["mcp:read"]}]
+        monkeypatch.setenv("ADMIN_PW", "Admin!Pass2026")
+        monkeypatch.setenv("AGENT_SECRET", "Lq7mZ2xV9pR4tK8nW3sB")
+        with pytest.raises(ValueError, match="PRIVATE_KEY"):
+            AuthSettings(**self.production(keys), bootstrap_users=users, service_clients=clients)
+        with pytest.raises(ValueError, match=r"admin@example\.com"):
+            AuthSettings(
+                **self.production(keys, jwt_private_key_file=keys[0]), bootstrap_users=users, service_clients=clients
+            )
+        monkeypatch.setenv("ADMIN_PW", "V3ry-Unique!Passphrase")
+        monkeypatch.setenv("AGENT_SECRET", "dev-agent-service-secret")
+        with pytest.raises(ValueError, match="agent-service"):
+            AuthSettings(
+                **self.production(keys, jwt_private_key_file=keys[0]), bootstrap_users=users, service_clients=clients
+            )
+        monkeypatch.setenv("AGENT_SECRET", "Lq7mZ2xV9pR4tK8nW3sB")
+        auth = AuthSettings(
+            **self.production(keys, jwt_private_key_file=keys[0]), bootstrap_users=users, service_clients=clients
+        )
+        signer = TokenCodec.from_settings(auth)
+        token, _ = signer.encode(subject="u1", token_type=TokenType.ACCESS, ttl_seconds=60, role="admin")
+        assert TokenCodec.from_settings(BaseServiceSettings(**self.production(keys))).decode(token).sub == "u1"
+
+    def test_key_generation_is_idempotent(self, tmp_path: Path) -> None:
+        private, public = tmp_path / "k" / "private.pem", tmp_path / "public.pem"
+        assert ensure_key_pair(private, public) is True
+        first = private.read_bytes()
+        assert ensure_key_pair(private, public) is False
+        assert private.read_bytes() == first
+        assert oct(private.stat().st_mode & 0o777) == "0o600"

@@ -14,6 +14,10 @@ class IncidentSettings(BaseServiceSettings):
     #: Signals for a service (or a direct dependency/dependent) attach to an active incident whose last
     #: signal is more recent than this window.
     correlation_window_seconds: int = Field(default=600, ge=30, le=24 * 3600)
+    #: After an incident is resolved, error-rate / latency breaches on related services that started before the
+    #: resolution are treated as the tail of the rate window for this long (0 disables). Must cover the metrics
+    #: rate window plus the rules' consecutive checks.
+    settle_seconds: int = Field(default=120, ge=0, le=3600)
     max_evidence_per_incident: int = Field(default=100, ge=1, le=10_000)
     rules_cache_seconds: float = Field(default=15.0, ge=0)
 

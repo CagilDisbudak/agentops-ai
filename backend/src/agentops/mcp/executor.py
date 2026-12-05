@@ -13,6 +13,7 @@ import uuid
 from dataclasses import replace
 from typing import Any
 
+from prometheus_client import Counter, Histogram
 from pydantic import ValidationError
 
 from agentops.common.audit import AuditEmitter
@@ -24,6 +25,13 @@ from agentops.mcp.catalog import McpTool, ToolContext, ToolDenied
 from agentops.tools.registry import ToolExecutionError
 
 logger = get_logger(__name__)
+TOOL_CALLS = Counter("agentops_mcp_tool_calls_total", "MCP tool calls by outcome", ["tool", "outcome"])
+TOOL_DURATION = Histogram(
+    "agentops_mcp_tool_call_duration_seconds",
+    "MCP tool call duration",
+    ["tool"],
+    buckets=(0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60),
+)
 _MAX_AUDIT_VALUE = 500
 
 
@@ -90,6 +98,10 @@ class ToolExecutor:
             raise ValueError("Duplicate tool names")
         self._audit = audit
         self._approvals = approvals
+        # Known series start at 0, so increase()/rate() also count the first call after a restart.
+        for name in self._tools:
+            for outcome in AuditOutcome:
+                TOOL_CALLS.labels(name, outcome.value)
         self._timeout = timeout_seconds
 
     def list_tools(self) -> list[McpTool]:
@@ -120,6 +132,8 @@ class ToolExecutor:
             details["reason"] = reason[:1000]
         if approval_id:
             details["approval_id"] = approval_id
+        TOOL_CALLS.labels(name if tool else "unknown", outcome.value).inc()
+        TOOL_DURATION.labels(name if tool else "unknown").observe(time.monotonic() - started)
         await self._audit.emit(
             "mcp.tool.call",
             outcome=outcome,

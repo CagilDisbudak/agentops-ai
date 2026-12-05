@@ -9,10 +9,14 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from agentops.agent.provider_settings import ProviderSettingsStore, ProviderUpdate, ResolvedConfig, build_provider_from
 from agentops.agent.runs import RunService
-from agentops.common.errors import DependencyUnavailableError
+from agentops.common.audit import AuditEmitter
+from agentops.common.errors import ConflictError, DependencyUnavailableError, DomainValidationError
 from agentops.common.security.principal import Principal, require_permissions
 from agentops.common.security.rbac import Permission
+from agentops.contracts.events import AuditOutcome
+from agentops.llm.base import LLMProvider
 
 router = APIRouter(prefix="/api/v1/agent", tags=["agent"])
 ReadAgent = Depends(require_permissions(Permission.AGENT_READ))
@@ -137,15 +141,35 @@ async def usage(
     return await service.usage(days)
 
 
+def _store(request: Request) -> ProviderSettingsStore:
+    store: ProviderSettingsStore | None = request.app.state.container.provider_settings
+    if store is None:
+        raise ConflictError("Runtime provider settings are not available in this deployment")
+    return store
+
+
+WriteSettings = Depends(require_permissions(Permission.SETTINGS_WRITE))
+
+
 @router.get("/settings", summary="Active LLM provider and agent limits (secrets omitted)")
 async def get_settings(request: Request, _: Principal = ReadAgent) -> dict[str, Any]:
     s = request.app.state.settings
+    container = request.app.state.container
+    store: ProviderSettingsStore | None = container.provider_settings
+    provider: dict[str, Any] = (
+        store.describe()
+        if store is not None
+        else {
+            "provider": container.llm.name,
+            "model": container.llm.model,
+            "base_url": s.llm_base_url if s.llm_provider != "mock" else None,
+            "api_key_configured": s.llm_api_key is not None,
+            "structured_method": s.llm_structured_method,
+            "source": "environment",
+        }
+    )
     return {
-        "provider": s.llm_provider,
-        "model": s.llm_model if s.llm_provider != "mock" else request.app.state.container.llm.model,
-        "base_url": s.llm_base_url if s.llm_provider != "mock" else None,
-        "api_key_configured": s.llm_api_key is not None,
-        "structured_method": s.llm_structured_method,
+        **provider,
         "auto_investigate": s.auto_investigate,
         "auto_investigate_min_severity": s.auto_investigate_min_severity,
         "max_iterations": s.max_iterations,
@@ -157,12 +181,65 @@ async def get_settings(request: Request, _: Principal = ReadAgent) -> dict[str, 
     }
 
 
-@router.post("/settings/test", summary="Check connectivity to the configured LLM provider")
-async def check_provider(
-    request: Request, _: Principal = Depends(require_permissions(Permission.SETTINGS_WRITE))
-) -> dict[str, Any]:
+def _audit_details(config: ResolvedConfig) -> dict[str, Any]:
+    return {
+        "provider": config.provider,
+        "base_url": config.base_url,
+        "model": config.model,
+        "structured_method": config.structured_method,
+        "temperature": config.temperature,
+        "key_configured": config.api_key is not None,
+    }
+
+
+@router.put("/settings", summary="Change the LLM provider at runtime (admin; the API key is stored encrypted)")
+async def put_settings(request: Request, body: ProviderUpdate, actor: Principal = WriteSettings) -> dict[str, Any]:
+    store = _store(request)
+    audit = AuditEmitter(request.app.state.container.bus, source_service=request.app.state.settings.service_name)
     try:
-        result: dict[str, Any] = await request.app.state.container.llm.health()
+        config = await store.update(body, actor=actor.display_name)
+    except DomainValidationError as exc:
+        await audit.emit(
+            "agent.settings.update",
+            outcome=AuditOutcome.FAILURE,
+            principal=actor,
+            resource_type="llm_settings",
+            details={"provider": body.provider, "base_url": body.base_url, "reason": exc.detail},
+        )
+        raise
+    await audit.emit(
+        "agent.settings.update",
+        principal=actor,
+        resource_type="llm_settings",
+        resource_id=str(store.version),
+        details={**_audit_details(config), "key_changed": body.api_key is not None or body.clear_api_key},
+    )
+    return await get_settings(request, actor)
+
+
+@router.delete("/settings", summary="Return to the provider configured by environment variables (admin)")
+async def reset_settings(request: Request, actor: Principal = WriteSettings) -> dict[str, Any]:
+    store = _store(request)
+    await store.reset(actor=actor.display_name)
+    await AuditEmitter(request.app.state.container.bus, source_service=request.app.state.settings.service_name).emit(
+        "agent.settings.reset", principal=actor, resource_type="llm_settings", resource_id=str(store.version)
+    )
+    return await get_settings(request, actor)
+
+
+@router.post(
+    "/settings/test",
+    summary="Check connectivity to the active LLM provider, or to a candidate configuration before saving it",
+)
+async def check_provider(
+    request: Request, body: ProviderUpdate | None = None, _: Principal = WriteSettings
+) -> dict[str, Any]:
+    llm: LLMProvider = request.app.state.container.llm
+    if body is not None:
+        config = await _store(request).resolve(body)
+        llm = build_provider_from(config, request.app.state.settings)
+    try:
+        result: dict[str, Any] = await llm.health()
     except Exception as exc:
         raise DependencyUnavailableError(f"LLM provider check failed: {type(exc).__name__}: {exc}") from exc
     return {"ok": True, **result}

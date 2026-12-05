@@ -14,9 +14,16 @@ export const PERMISSIONS: Record<string, string[]> = {
     "incidents:read", "logs:read", "services:read", "metrics:read", "agent:read", "knowledge:read", "mcp:read",
     "incidents:write", "approvals:decide", "agent:run", "knowledge:write", "demo:faults",
   ],
+  admin: [
+    "incidents:read", "logs:read", "services:read", "metrics:read", "agent:read", "knowledge:read", "mcp:read",
+    "incidents:write", "approvals:decide", "agent:run", "knowledge:write", "demo:faults",
+    "audit:read", "settings:write", "users:manage", "rules:write",
+  ],
 };
 
-export function me(role: "viewer" | "engineer") {
+export type TestRole = "viewer" | "engineer" | "admin";
+
+export function me(role: TestRole) {
   return {
     id: "00000000-0000-0000-0000-000000000001", email: `${role}@agentops.test`, full_name: role, role,
     is_active: true, last_login_at: null, created_at: "2026-12-01T00:00:00Z", permissions: PERMISSIONS[role],
@@ -44,7 +51,7 @@ export function mockApi(...handlers: Route[]) {
   return calls;
 }
 
-export function session(role: "viewer" | "engineer"): Route[] {
+export function session(role: TestRole): Route[] {
   sessionStorage.setItem("agentops.refresh", "refresh-token-xxxxxxxxxxxxxxxx");
   return [
     (url) =>

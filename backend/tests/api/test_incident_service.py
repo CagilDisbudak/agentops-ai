@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
@@ -205,6 +206,46 @@ class TestDeduplicationAndCorrelation:
         )
         regression = await env.manager.handle_signal(signal("high_cpu", "payment-service"))
         assert regression.action == SignalAction.CREATED and regression.incident_id != first.incident_id
+
+    async def resolve(self, env: Env, token: str, incident_id: object) -> None:
+        response = await env.client.patch(
+            f"/api/v1/incidents/{incident_id}",
+            headers=bearer(token),
+            json={"status": "RESOLVED", "resolution_summary": "Restarted payment-service"},
+        )
+        assert response.status_code == 200, response.text
+
+    async def test_rate_window_tail_after_resolution_does_not_open_an_incident(
+        self, env: Env, make_token: Callable[..., str]
+    ) -> None:
+        root = await env.manager.handle_signal(signal("db_connection_failure", "payment-service"))
+        await self.resolve(env, make_token(), root.incident_id)
+        # order-service's 5xx rate (1-minute window) still breaches although the cause is fixed.
+        tail = await env.manager.handle_signal(signal("http_5xx_rate", "order-service", first_seconds_ago=40))
+        assert tail.action == SignalAction.SETTLING and tail.incident_id == root.incident_id
+        assert env.events("incident.created") and len(env.events("incident.created")) == 1
+
+    async def test_breach_starting_after_resolution_opens_an_incident(
+        self, env: Env, make_token: Callable[..., str]
+    ) -> None:
+        root = await env.manager.handle_signal(signal("db_connection_failure", "payment-service"))
+        await self.resolve(env, make_token(), root.incident_id)
+        await asyncio.sleep(0.01)
+        new = await env.manager.handle_signal(signal("http_5xx_rate", "order-service", first_seconds_ago=0))
+        assert new.action == SignalAction.CREATED
+
+    async def test_settling_ends_and_only_applies_to_windowed_rules(
+        self, env: Env, make_token: Callable[..., str]
+    ) -> None:
+        root = await env.manager.handle_signal(signal("db_connection_failure", "payment-service"))
+        await self.resolve(env, make_token(), root.incident_id)
+        # Not a rate-window rule: a crash right after the fix is a real problem.
+        down = await env.manager.handle_signal(signal("service_unavailable", "order-service", first_seconds_ago=40))
+        assert down.action == SignalAction.CREATED
+        # After the settling period a persisting breach opens an incident.
+        env.manager._settle = timedelta(seconds=0)
+        late = await env.manager.handle_signal(signal("http_5xx_rate", "user-service", first_seconds_ago=40))
+        assert late.action in (SignalAction.CREATED, SignalAction.CORRELATED)
 
     async def test_database_rejects_two_active_incidents_with_one_fingerprint(self, env: Env) -> None:
         await env.manager.handle_signal(signal("high_cpu", "payment-service"))

@@ -129,7 +129,7 @@ def users(make_token: Callable[..., str]) -> dict[str, dict[str, str]]:
 
 @pytest.fixture
 async def env(database: Database, redis: Redis, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Env]:
-    monkeypatch.setenv("TEST_WEBHOOK_SECRET", "whsec-test-123")
+    monkeypatch.setenv("NOTIFY_TEST_WEBHOOK_SECRET", "whsec-test-123")
     async with FakeSmtp() as smtp:
         bus, receiver = InMemoryEventBus("notifications"), Receiver()
         settings = NotificationSettings(
@@ -284,7 +284,7 @@ class TestChannels:
             name="ops-hook",
             min_severity="high",
             events=["incident.created", "approval.requested"],
-            config={"url": "https://hooks.example.com/agentops", "secret_env": "TEST_WEBHOOK_SECRET"},
+            config={"url": "https://hooks.example.com/agentops", "secret_env": "NOTIFY_TEST_WEBHOOK_SECRET"},
         )
         assert hook["problems"] == [] and hook["config"]["url"] == "https://hooks.example.com/agentops"
         env.receiver.responses = [503, 200]
@@ -350,18 +350,18 @@ class TestChannels:
         assert [r.url.host for r in env.receiver.requests] == ["receiver.test"]
 
     async def test_slack(self, env: Env, users: dict[str, dict[str, str]], monkeypatch: pytest.MonkeyPatch) -> None:
-        slack = await channel(env, users, kind="slack", name="slack", config={"webhook_url_env": "TEST_SLACK_URL"})
-        assert slack["problems"] == ["environment variable TEST_SLACK_URL is not set"]
+        slack = await channel(env, users, kind="slack", name="slack", config={"webhook_url_env": "SLACK_TEST_URL"})
+        assert slack["problems"] == ["environment variable SLACK_TEST_URL is not set"]
         result = (
             await env.client.post(f"/api/v1/notifications/channels/{slack['id']}/test", headers=users["admin"])
         ).json()
-        assert result["delivered"] is False and "TEST_SLACK_URL" in result["error"]
-        monkeypatch.setenv("TEST_SLACK_URL", "https://evil.example.com/steal")
+        assert result["delivered"] is False and "SLACK_TEST_URL" in result["error"]
+        monkeypatch.setenv("SLACK_TEST_URL", "https://evil.example.com/steal")
         result = (
             await env.client.post(f"/api/v1/notifications/channels/{slack['id']}/test", headers=users["admin"])
         ).json()
         assert result["delivered"] is False and "hooks.slack.com" in result["error"]
-        monkeypatch.setenv("TEST_SLACK_URL", "https://hooks.slack.com/services/T/B/X")
+        monkeypatch.setenv("SLACK_TEST_URL", "https://hooks.slack.com/services/T/B/X")
         await env.bus.publish(INCIDENTS_EVENTS, incident())
         assert await env.container.worker.run_once() == 1
         text = json.loads(env.receiver.requests[-1].content)["text"]
@@ -391,6 +391,7 @@ class TestChannels:
         for bad in (
             {**base, "config": {"url": "ftp://x"}},
             {**base, "config": {"url": "https://a", "secret_env": "lower"}},
+            {**base, "config": {"url": "https://a", "secret_env": "JWT_SECRET"}},  # not a notification variable
             {**base, "events": ["user.deleted"]},
             {"kind": "email", "name": "m", "config": {"recipients": ["no"]}},
             {"kind": "pager", "name": "p", "config": {}},

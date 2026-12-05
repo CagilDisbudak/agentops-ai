@@ -1,0 +1,93 @@
+# Network policies (enforced by CNIs that support them: Calico, Cilium, recent kindnet, most managed clusters).
+# Default: nothing may connect to a pod in this namespace unless a policy below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Datastores accept connections only from AgentOps workloads (not from other namespaces). The demo services reach
+# PostgreSQL with a login limited to the demo schema; Kafka and Redis have no per-client authentication here (see
+# SECURITY.md, known limitations).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: datastores
+spec:
+  podSelector:
+    matchLabels: { agentops.io/tier: datastore }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: agentops.io/tier, operator: In, values: [platform, demo, job, datastore] }
+---
+# Platform and demo services talk to each other inside the namespace; Prometheus scrapes them.
+# The MCP server and the gateway have their own, narrower rules below.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: services
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: agentops.io/tier, operator: In, values: [platform, demo] }
+      - { key: app.kubernetes.io/name, operator: NotIn, values: [mcp-server, api-gateway] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: agentops.io/tier, operator: In, values: [platform, demo, monitoring] }
+---
+# Only the agent (and the gateway, for external MCP clients) may call the MCP server; the metrics service
+# probes its health and Prometheus scrapes it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mcp-server
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: mcp-server }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/name, operator: In, values: [agent-service, api-gateway, metrics-service, prometheus] }
+---
+# The gateway and the dashboard are reached through the ingress controller.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: public-entry
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [api-gateway, dashboard] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
+        - podSelector:
+            matchExpressions:
+              - { key: agentops.io/tier, operator: In, values: [platform, demo, monitoring, frontend] }
+---
+# Prometheus is queried by the metrics service and Grafana; Grafana is opened with kubectl port-forward.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: monitoring
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: prometheus }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/name, operator: In, values: [metrics-service, grafana] }

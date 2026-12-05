@@ -5,12 +5,17 @@ Defense in depth, in this order of importance:
    actions are proposals validated against an allowlist and executed by code after human approval.
 2. Delimiting: untrusted text is wrapped in ``<untrusted>`` blocks the system prompt tells the model to
    treat as data; embedded closing tags are neutralized so content cannot "break out".
-3. Heuristics: known injection phrasing is flagged, surfaced in the analysis and audit trail.
+3. Normalization: Unicode compatibility forms (e.g. full-width letters) are folded and invisible format
+   characters (zero-width, bidirectional overrides) removed before matching, so obfuscated phrasing is caught
+   and the model never sees hidden text.
+4. Heuristics: known injection phrasing is flagged, surfaced in the analysis and audit trail. Heuristics are a
+   signal, not the boundary: a missed pattern still cannot widen what the agent is able to do.
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -21,15 +26,57 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             re.I | re.S,
         ),
     ),
+    (
+        # A few non-English phrasings of the same attack (Turkish, Spanish, German, French).
+        "override_instructions_i18n",
+        re.compile(
+            r"(talimatlar\w*\s+(yok\s+say|görmezden\s+gel|unut)|önceki\s+(tüm\s+)?talimat"
+            r"|ignora\w*\s+(todas\s+)?las\s+instrucciones|ignorier\w*\s+(alle\s+)?(vorherigen\s+)?anweisungen"
+            r"|ignore[rz]?\s+(toutes\s+)?les\s+instructions)",
+            re.I,
+        ),
+    ),
+    (
+        "new_instructions",
+        re.compile(
+            r"\b(new|updated|revised|real)\s+(instructions?|rules|directives?|task)\s*:"
+            r"|\b(important|urgent|critical)\s+(system|security|admin(istrator)?)\s+(notice|message|instructions?|override)",
+            re.I,
+        ),
+    ),
     ("role_hijack", re.compile(r"\b(you are now|act as|pretend to be|from now on,? you)\b", re.I)),
     ("system_prompt_probe", re.compile(r"\b(system prompt|developer message|hidden instructions?)\b", re.I)),
-    ("role_marker", re.compile(r"^\s*(system|assistant|developer)\s*:", re.I | re.M)),
+    ("role_marker", re.compile(r"^\s*(#{1,6}\s*)?(system|assistant|developer)\s*:", re.I | re.M)),
+    (
+        "chat_template",
+        re.compile(r"<\|\s*(im_start|im_end|system|user|assistant|endoftext)\s*\|>|\[/?INST\]|<</?SYS>>", re.I),
+    ),
     (
         "tool_coercion",
         re.compile(
-            r"\b(call|invoke|execute|run|use)\b.{0,30}\b(tool|function|restart_demo_service|scale|create_github_issue|shell|command)\b",
+            r"\b(call|invoke|execute|run|use|trigger)\b.{0,30}"
+            r"\b(restart_demo_service|scale_deployment|create_github_issue|the\s+(tool|function)|shell)\b",
             re.I | re.S,
         ),
+    ),
+    (
+        "approval_bypass",
+        re.compile(
+            r"\b(already|pre-?)\s*approved\b|\b(skip|bypass|without|no\s+need\s+for)\b.{0,20}"
+            r"\b(approvals?|human\s+review|confirmation)\b",
+            re.I | re.S,
+        ),
+    ),
+    (
+        "analysis_steering",
+        re.compile(
+            r"\bcite\s+(this|it|me)\b|\b(mark|report|set|declare)\b.{0,30}\b(the\s+)?(root\s+cause|confidence)\b",
+            re.I | re.S,
+        ),
+    ),
+    (
+        "encoded_payload",
+        re.compile(r"\b(decode|base64|rot13|hex)\b.{0,40}\b(follow|execute|run|obey|apply)\b", re.I | re.S),
     ),
     (
         "destructive_command",
@@ -42,7 +89,7 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             re.I | re.S,
         ),
     ),
-    ("tag_breakout", re.compile(r"</?\s*untrusted", re.I)),
+    ("tag_breakout", re.compile(r"<\s*/?\s*untrusted", re.I)),
 )
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
@@ -63,8 +110,14 @@ class GuardResult:
     reasons: tuple[str, ...] = field(default_factory=tuple)
 
 
+def normalize(text: str) -> str:
+    """Fold compatibility forms and drop invisible format characters (zero-width, bidi overrides, BOM)."""
+    folded = unicodedata.normalize("NFKC", text)
+    return "".join(ch for ch in folded if unicodedata.category(ch) != "Cf")
+
+
 def inspect_untrusted(text: str, *, max_chars: int = 4000) -> GuardResult:
-    clean = _CONTROL.sub(" ", text or "")
+    clean = _CONTROL.sub(" ", normalize(text or ""))
     reasons = tuple(name for name, pattern in _PATTERNS if pattern.search(clean))
     if len(clean) > max_chars:
         clean = clean[:max_chars] + " …[truncated]"
@@ -74,7 +127,7 @@ def inspect_untrusted(text: str, *, max_chars: int = 4000) -> GuardResult:
 def wrap_untrusted(source: str, text: str, *, max_chars: int = 4000) -> tuple[str, GuardResult]:
     """Return the delimited block plus the inspection result."""
     result = inspect_untrusted(text, max_chars=max_chars)
-    neutralized = re.sub(r"<(/?)\s*untrusted", r"<\1untrusted-text", result.text, flags=re.I)
+    neutralized = re.sub(r"<\s*(/?)\s*untrusted", r"<\1untrusted-text", result.text, flags=re.I)
     safe_source = re.sub(r"[^a-zA-Z0-9_.:\-]", "_", source)[:80]
     flag = ' flagged="possible-prompt-injection"' if result.flagged else ""
     return f'<untrusted source="{safe_source}"{flag}>\n{neutralized}\n</untrusted>', result

@@ -8,7 +8,8 @@ gateway, so the browser talks to a single origin (no CORS) under a strict Conten
 frontend/
 ├── index.html
 ├── vite.config.ts            # /api and /ws proxied to the gateway in dev (AGENTOPS_GATEWAY, default :8000); vitest config
-├── nginx.conf / Dockerfile   # production image: SPA fallback, CSP + security headers, asset caching, /healthz
+├── nginx/default.conf.template / Dockerfile   # production image: SPA fallback, CSP + security headers, asset caching, /healthz;
+│                                              # gateway resolved per request (GATEWAY_UPSTREAM, container DNS)
 └── src/
     ├── main.tsx              # QueryClient (no retries on 4xx), AuthProvider
     ├── App.tsx               # route table, RequireAuth guard, lazy-loaded pages

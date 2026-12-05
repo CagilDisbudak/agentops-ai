@@ -383,7 +383,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "up{job=~\"agentops-platform|demo-services\"}",
+          "expr": "up{job!=\"prometheus\"}",
           "legendFormat": "{{service}}"
         }
       ]

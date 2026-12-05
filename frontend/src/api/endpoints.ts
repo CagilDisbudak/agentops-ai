@@ -5,6 +5,7 @@ import type {
   AgentRun,
   AgentRunDetail,
   AgentSettings,
+  ProviderUpdate,
   AgentUsage,
   Approval,
   AskResponse,
@@ -145,7 +146,10 @@ export const agent = {
   start: (incident: string) => api.post<AgentRun>(`${V1}/agent/runs`, { incident }),
   usage: (days = 7) => api.get<AgentUsage>(`${V1}/agent/usage`, { days }),
   settings: () => api.get<AgentSettings>(`${V1}/agent/settings`),
-  testProvider: () => api.post<Record<string, unknown>>(`${V1}/agent/settings/test`),
+  testProvider: (candidate?: ProviderUpdate) =>
+    api.post<Record<string, unknown>>(`${V1}/agent/settings/test`, candidate),
+  updateSettings: (body: ProviderUpdate) => api.put<AgentSettings>(`${V1}/agent/settings`, body),
+  resetSettings: () => api.del<AgentSettings>(`${V1}/agent/settings`),
 };
 
 export const knowledge = {

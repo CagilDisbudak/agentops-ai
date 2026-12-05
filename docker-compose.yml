@@ -1,6 +1,8 @@
 # AgentOps local environment.  Usage:  docker compose up --build
 #
 # Works without a .env file (development defaults below). Copy .env.example to .env to override.
+# The defaults are public development values: services started with ENVIRONMENT=production refuse them.
+# Datastores, Prometheus and Grafana are published on 127.0.0.1 only; the dashboard and gateway on all interfaces.
 # Services are added here as each implementation phase lands (see TASKS.md).
 
 name: agentops
@@ -13,7 +15,9 @@ x-backend-env: &backend-env
   REDIS_URL: redis://redis:6379/0
   KAFKA_ENABLED: "true"
   KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-  JWT_SECRET: ${JWT_SECRET:-insecure-development-secret-change-me-0123456789}
+  # Tokens are signed with RS256: the private key is mounted into the auth service only (jwt-keys service).
+  JWT_ALGORITHM: RS256
+  JWT_PUBLIC_KEY_FILE: /run/agentops/jwt-public/jwt.pem
   CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
   AUTH_SERVICE_URL: http://auth-service:8001
   SHUTDOWN_GRACE_SECONDS: "10"
@@ -22,8 +26,11 @@ x-backend-service: &backend-service
   restart: unless-stopped
   stop_grace_period: 15s
   networks: [agentops]
+  volumes:
+    - jwt-public:/run/agentops/jwt-public:ro
 
 x-platform-deps: &platform-deps
+  jwt-keys: { condition: service_completed_successfully }
   migrate: { condition: service_completed_successfully }
   redis: { condition: service_healthy }
   kafka-init: { condition: service_completed_successfully }
@@ -38,12 +45,16 @@ x-demo-service: &demo-service
   restart: "no"
   stop_grace_period: 10s
   networks: [agentops]
+  volumes:
+    - jwt-public:/run/agentops/jwt-public:ro
   deploy:
     resources:
       limits: { cpus: "1.0", memory: 256M }
 
 x-demo-env: &demo-env
   <<: *backend-env
+  # Own login limited to the demo schema (created by migration 0008).
+  DATABASE_URL: postgresql+asyncpg://agentops_demo:${DEMO_DATABASE_PASSWORD:-agentops-demo-dev}@postgres:5432/${POSTGRES_DB:-agentops}
   TRUSTED_PROXY_HOPS: "2"
   USER_SERVICE_URL: http://user-service:9001
   INVENTORY_SERVICE_URL: http://inventory-service:9004
@@ -62,6 +73,8 @@ x-ai-env: &ai-env
   LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0}
   LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
   LLM_STRUCTURED_METHOD: ${LLM_STRUCTURED_METHOD:-function_calling}
+  SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-}
+  LLM_ALLOWED_HOSTS: ${LLM_ALLOWED_HOSTS:-}
 
 services:
   # ---------------------------------------------------------------------------------------------
@@ -77,7 +90,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -95,7 +108,7 @@ services:
     volumes:
       - redis-data:/data
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -127,7 +140,7 @@ services:
     volumes:
       - kafka-data:/var/lib/kafka/data
     ports:
-      - "${KAFKA_EXTERNAL_PORT:-19092}:19092"
+      - "127.0.0.1:${KAFKA_EXTERNAL_PORT:-19092}:19092"
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
       interval: 10s
@@ -163,7 +176,7 @@ services:
       timeout: 3s
       retries: 20
     ports:
-      - "${QDRANT_PORT:-6333}:6333"
+      - "127.0.0.1:${QDRANT_PORT:-6333}:6333"
     deploy:
       resources:
         limits: { cpus: "1.0", memory: 1G }
@@ -180,7 +193,7 @@ services:
       - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
     ports:
-      - "${PROMETHEUS_PORT:-9090}:9090"
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
     deploy:
       resources:
         limits: { cpus: "0.5", memory: 512M }
@@ -200,7 +213,7 @@ services:
       - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     ports:
-      - "${GRAFANA_PORT:-3001}:3000"
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
     deploy:
       resources:
         limits: { cpus: "0.5", memory: 256M }
@@ -209,6 +222,21 @@ services:
   # ---------------------------------------------------------------------------------------------
   # Platform
   # ---------------------------------------------------------------------------------------------
+  # Creates the RS256 signing key pair on first start (kept afterwards). Runs as root only to set file ownership.
+  jwt-keys:
+    image: agentops/auth-service:local
+    build:
+      context: ./backend
+      dockerfile: docker/auth.Dockerfile
+    user: "0"
+    command: ["python", "-m", "agentops.auth.keys", "--private", "/keys/private/jwt.pem",
+              "--public", "/keys/public/jwt.pem", "--owner", "10001"]
+    volumes:
+      - jwt-private:/keys/private
+      - jwt-public:/keys/public
+    restart: "no"
+    network_mode: none
+
   migrate:
     build:
       context: ./backend
@@ -216,6 +244,7 @@ services:
     image: agentops/migrate:local
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-agentops}:${POSTGRES_PASSWORD:-agentops}@postgres:5432/${POSTGRES_DB:-agentops}
+      DEMO_DATABASE_PASSWORD: ${DEMO_DATABASE_PASSWORD:-agentops-demo-dev}
     depends_on:
       postgres: { condition: service_healthy }
     restart: "no"
@@ -234,6 +263,7 @@ services:
       # so the client is the second-to-last entry via the dashboard and the only entry otherwise.
       TRUSTED_PROXY_HOPS: "2"
       BOOTSTRAP_CONFIG_FILE: /config/bootstrap.json
+      JWT_PRIVATE_KEY_FILE: /run/agentops/jwt-private/jwt.pem
       DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-Admin!Pass2026}
       DEMO_ENGINEER_PASSWORD: ${DEMO_ENGINEER_PASSWORD:-Engineer!Pass2026}
       DEMO_VIEWER_PASSWORD: ${DEMO_VIEWER_PASSWORD:-Viewer!Pass2026}
@@ -243,7 +273,10 @@ services:
       MCP_SERVER_CLIENT_SECRET: ${MCP_SERVER_CLIENT_SECRET:-dev-mcp-server-secret}
     volumes:
       - ./deploy/bootstrap/bootstrap.json:/config/bootstrap.json:ro
+      - jwt-private:/run/agentops/jwt-private:ro
+      - jwt-public:/run/agentops/jwt-public:ro
     depends_on:
+      jwt-keys: { condition: service_completed_successfully }
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
       kafka-init: { condition: service_completed_successfully }
@@ -541,6 +574,8 @@ networks:
     internal: true
 
 volumes:
+  jwt-private:
+  jwt-public:
   postgres-data:
   redis-data:
   kafka-data:

@@ -11,7 +11,7 @@ help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 # --- Backend --------------------------------------------------------------------------------------
-.PHONY: install lint format typecheck test test-integration coverage check
+.PHONY: install lint format typecheck test test-integration coverage test-security check
 install: ## Install backend dependencies with every service extra (uv)
 	$(UV) sync --all-extras
 
@@ -33,8 +33,11 @@ test-integration: ## Run tests against real PostgreSQL/Redis (set TEST_DATABASE_
 	@test -n "$$TEST_DATABASE_URL" || (echo "TEST_DATABASE_URL is required" && exit 1)
 	$(UV) run pytest
 
-coverage: ## Run tests with coverage report
-	$(UV) run pytest --cov --cov-report=term-missing --cov-report=xml
+coverage: ## Run tests with coverage report (fails under 85 %)
+	$(UV) run pytest --cov --cov-report=term-missing --cov-report=xml --cov-fail-under=85
+
+test-security: ## Prompt-injection resistance suite
+	$(UV) run pytest tests/security -v
 
 check: lint typecheck test ## Lint, type-check and test
 
@@ -114,3 +117,23 @@ ps: ## Show service status
 
 clean: ## Stop the stack and delete volumes
 	$(COMPOSE) down -v --remove-orphans
+
+# --- Kubernetes (kind) ------------------------------------------------------------------------------
+KIND_CLUSTER ?= agentops
+OVERLAY ?= local
+.PHONY: k8s-keys k8s-render k8s-up k8s-down
+k8s-keys: ## Create the token signing key pair for an overlay (OVERLAY=local|production; kept if present)
+	$(UV) run python -m agentops.auth.keys --private ../k8s/$(OVERLAY)/keys/jwt.pem --public ../k8s/$(OVERLAY)/keys/jwt-public.pem
+
+k8s-render: k8s-keys ## Render the Kubernetes manifests (local overlay) to stdout
+	kubectl kustomize k8s/local
+
+k8s-up: k8s-keys ## Create a kind cluster, build and load the images, deploy the local overlay
+	kind get clusters | grep -qx $(KIND_CLUSTER) || kind create cluster --name $(KIND_CLUSTER)
+	$(COMPOSE) build
+	docker images --format '{{.Repository}}:{{.Tag}}' | grep '^agentops/.*:local$$' | xargs kind load docker-image --name $(KIND_CLUSTER)
+	kubectl --context kind-$(KIND_CLUSTER) apply -k k8s/local
+	@echo "Watch: kubectl --context kind-$(KIND_CLUSTER) -n agentops get pods -w   (see k8s/README.md)"
+
+k8s-down: ## Delete the kind cluster
+	kind delete cluster --name $(KIND_CLUSTER)

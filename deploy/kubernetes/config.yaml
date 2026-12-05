@@ -1,0 +1,50 @@
+# Non-secret configuration shared by the backend services (each service ignores the keys it does not use).
+# Secrets come from the "agentops-secrets" Secret created by the overlay (see overlays/*/kustomization.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agentops-config
+data:
+  ENVIRONMENT: development
+  LOG_LEVEL: INFO
+  LOG_JSON: "true"
+  POSTGRES_USER: agentops
+  POSTGRES_DB: agentops
+  REDIS_URL: redis://redis:6379/0
+  KAFKA_ENABLED: "true"
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  AUTH_SERVICE_URL: http://auth-service:8001
+  CORS_ORIGINS: http://agentops.localhost
+  SHUTDOWN_GRACE_SECONDS: "10"
+  # RS256: every pod mounts the public key (ConfigMap jwt-public); only auth-service mounts the private key.
+  JWT_ALGORITHM: RS256
+  JWT_PUBLIC_KEY_FILE: /etc/agentops/jwt-public/jwt.pem
+  # Requests reach the gateway through the ingress controller; X-Forwarded-For is honoured only from these
+  # networks (set to your cluster's pod CIDR; kind uses 10.244.0.0/16).
+  TRUSTED_PROXY_NETWORKS: 10.244.0.0/16
+  # AI providers (the API keys are secrets). The provider can also be changed at runtime in the dashboard.
+  LLM_PROVIDER: mock
+  LLM_BASE_URL: https://api.openai.com/v1
+  LLM_MODEL: gpt-4o-mini
+  LLM_TEMPERATURE: "0"
+  LLM_TIMEOUT_SECONDS: "60"
+  LLM_STRUCTURED_METHOD: function_calling
+  LLM_ALLOWED_HOSTS: ""
+  EMBEDDING_PROVIDER: hash
+  EMBEDDING_BASE_URL: https://api.openai.com/v1
+  EMBEDDING_MODEL: text-embedding-3-small
+  EMBEDDING_DIMENSIONS: "384"
+  # Remediation scope: the demo services only (the MCP server's Role is limited to the same names).
+  REMEDIATION_ALLOWLIST: user-service,order-service,payment-service,inventory-service
+  AUTO_INVESTIGATE: "true"
+  AUTO_INVESTIGATE_MIN_SEVERITY: medium
+  REQUEST_APPROVALS: "true"
+  VERIFY_TIMEOUT_SECONDS: "180"
+  APPROVAL_TTL_SECONDS: "1800"
+  GITHUB_REPOSITORIES: ""
+  DASHBOARD_URL: http://agentops.localhost
+  SMTP_HOST: ""
+  SMTP_PORT: "587"
+  SMTP_FROM: agentops@localhost
+  SMTP_STARTTLS: "true"
+  WEBHOOK_ALLOWED_PRIVATE_HOSTS: ""

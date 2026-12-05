@@ -20,6 +20,7 @@ from agentops.agent.api import router
 from agentops.agent.config import AgentSettings, get_settings
 from agentops.agent.incident_client import HttpIncidentGateway
 from agentops.agent.mcp_tools import McpToolProvider
+from agentops.agent.provider_settings import ProviderSettingsStore, SwitchableProvider, secret_box_for
 from agentops.agent.runs import RunService
 from agentops.agent.workflow import IncidentGateway, InvestigationWorkflow
 from agentops.common.app import create_app
@@ -73,6 +74,7 @@ class AgentContainer:
     incidents: IncidentGateway
     workflow: InvestigationWorkflow
     runs: RunService | None = None
+    provider_settings: ProviderSettingsStore | None = None
     closers: tuple[Callable[[], Awaitable[Any]], ...] = ()
 
 
@@ -81,6 +83,10 @@ def build_llm(settings: AgentSettings) -> LLMProvider:
     if isinstance(provider, MockProvider):
         reasoning.register(provider)
     return provider
+
+
+def build_switchable_llm(settings: AgentSettings) -> SwitchableProvider:
+    return SwitchableProvider(build_llm(settings))
 
 
 def build_container(
@@ -127,9 +133,15 @@ def build_container(
             )
             incidents = gateway
             closers.append(gateway.aclose)
-    llm = llm or build_llm(settings)
+    llm = llm or build_switchable_llm(settings)
     workflow = InvestigationWorkflow(settings=settings, llm=llm, tools=tools, incidents=incidents)
+    provider_settings = (
+        ProviderSettingsStore(settings, db, llm, box=secret_box_for(settings))
+        if isinstance(llm, SwitchableProvider)
+        else None
+    )
     return AgentContainer(
+        provider_settings=provider_settings,
         settings=settings,
         db=db,
         redis=redis or create_redis(settings.redis_url),
@@ -209,6 +221,8 @@ def create_agent_app(
             stack.push(f"client-{index}", closer)
         stack.push("checkpointer", exits.aclose)
         app.state.health_checks.update({"database": container.db.ping, "redis": container.redis.ping})
+        if container.provider_settings is not None:
+            await container.provider_settings.load()
 
         if settings.checkpointer == "postgres" and settings.database_url.startswith("postgresql"):
             saver = await exits.enter_async_context(
@@ -221,6 +235,7 @@ def create_agent_app(
         graph = container.workflow.compile(checkpointer)
         container.runs = RunService(
             settings=settings,
+            provider_settings=container.provider_settings,
             db=container.db,
             bus=container.bus,
             redis=container.redis,

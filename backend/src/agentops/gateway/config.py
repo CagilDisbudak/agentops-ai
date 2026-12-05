@@ -38,6 +38,7 @@ class GatewaySettings(BaseServiceSettings):
 
     ws_heartbeat_seconds: float = Field(default=20.0, gt=0)
     ws_max_connections: int = Field(default=500, ge=1)
+    ws_max_connections_per_user: int = Field(default=20, ge=1)
     ws_queue_size: int = Field(default=1000, ge=10)
     ws_auth_timeout_seconds: float = Field(default=5.0, gt=0)
 

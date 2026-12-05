@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plug, Plus, Send, Trash2 } from "lucide-react";
+import { Pencil, Plug, Plus, RotateCcw, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { agent, keys, notifications, rules, users } from "@/api/endpoints";
-import type { Channel, ChannelKind, DetectionRule, Role, Severity, User } from "@/api/types";
+import type { AgentSettings, Channel, ChannelKind, DetectionRule, ProviderUpdate, Role, Severity, StructuredMethod, User } from "@/api/types";
 import { useAuth } from "@/auth/AuthContext";
 import {
   Badge,
@@ -37,20 +37,169 @@ const NOTIFICATION_TYPES = [
 ];
 
 // -- AI provider ------------------------------------------------------------------------------------
+const PRESETS: { label: string; base_url: string; model: string; structured_method: StructuredMethod }[] = [
+  { label: "OpenAI", base_url: "https://api.openai.com/v1", model: "gpt-4o-mini", structured_method: "function_calling" },
+  { label: "LM Studio", base_url: "http://host.docker.internal:1234/v1", model: "qwen2.5-7b-instruct", structured_method: "json_schema" },
+  { label: "Ollama", base_url: "http://host.docker.internal:11434/v1", model: "llama3.1:8b", structured_method: "function_calling" },
+];
+
+const OPENAI_DEFAULT = { base_url: "https://api.openai.com/v1", model: "gpt-4o-mini" };
+
+function ProviderDialog({ current, onClose }: { current: AgentSettings; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [provider, setProvider] = useState<ProviderUpdate["provider"]>(current.provider === "mock" ? "mock" : "openai_compatible");
+  const [baseUrl, setBaseUrl] = useState(current.provider === "mock" ? OPENAI_DEFAULT.base_url : (current.base_url ?? ""));
+  const [model, setModel] = useState(current.provider === "mock" ? OPENAI_DEFAULT.model : current.model);
+  const [method, setMethod] = useState<StructuredMethod>(current.structured_method);
+  const [temperature, setTemperature] = useState(String(current.temperature ?? 0));
+  const [apiKey, setApiKey] = useState("");
+  const [clearKey, setClearKey] = useState(false);
+
+  const body = (): ProviderUpdate => ({
+    provider,
+    structured_method: method,
+    temperature: Number(temperature) || 0,
+    ...(provider === "openai_compatible" ? { base_url: baseUrl.trim(), model: model.trim() } : {}),
+    ...(apiKey.trim() ? { api_key: apiKey.trim() } : clearKey ? { clear_api_key: true } : {}),
+  });
+  const check = useMutation({ mutationFn: () => agent.testProvider(body()) });
+  const save = useMutation({
+    mutationFn: () => agent.updateSettings(body()),
+    onSuccess: (data) => {
+      queryClient.setQueryData(keys.agentSettings, data);
+      onClose();
+    },
+  });
+  const incomplete = provider === "openai_compatible" && (!baseUrl.trim() || !model.trim());
+  return (
+    <Dialog
+      open
+      wide
+      onClose={onClose}
+      title="Change the LLM provider"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button icon={<Plug className="size-3.5" />} disabled={incomplete} loading={check.isPending} onClick={() => check.mutate()}>
+            Test before saving
+          </Button>
+          <Button variant="primary" disabled={incomplete} loading={save.isPending} onClick={() => save.mutate()}>Save and apply</Button>
+        </>
+      }
+    >
+      <p className="mb-4 text-xs text-muted">
+        Applies to every following LLM call without a restart and is stored for all agent replicas. The API key is
+        encrypted at rest and never shown again.
+      </p>
+      <div className="grid gap-4 md:grid-cols-2">
+        <Field label="Provider">
+          {(id) => (
+            <Select id={id} value={provider} onChange={(e) => setProvider(e.target.value as ProviderUpdate["provider"])}>
+              <option value="mock">Deterministic mock (offline)</option>
+              <option value="openai_compatible">OpenAI-compatible API</option>
+            </Select>
+          )}
+        </Field>
+        {provider === "openai_compatible" && (
+          <>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-muted">Presets</span>
+              <div className="flex flex-wrap gap-2">
+                {PRESETS.map((p) => (
+                  <Button
+                    key={p.label}
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setBaseUrl(p.base_url);
+                      setModel(p.model);
+                      setMethod(p.structured_method);
+                    }}
+                  >
+                    {p.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <Field label="Base URL" hint={current.allowed_hosts?.length ? `Allowed hosts: ${current.allowed_hosts.join(", ")}` : "Link-local and cloud metadata addresses are refused"}>
+              {(id) => <Input id={id} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />}
+            </Field>
+            <Field label="Model">{(id) => <Input id={id} value={model} onChange={(e) => setModel(e.target.value)} />}</Field>
+            <Field label="API key" hint={current.api_key_configured ? "Leave empty to keep the stored key (same server only)" : "Optional for local servers"}>
+              {(id) => (
+                <Input
+                  id={id}
+                  type="password"
+                  autoComplete="off"
+                  placeholder={current.api_key_configured ? "•••••••• (stored)" : "sk-..."}
+                  value={apiKey}
+                  disabled={clearKey || current.can_store_api_key === false}
+                  onChange={(e) => setApiKey(e.target.value)}
+                />
+              )}
+            </Field>
+            {current.api_key_configured && (
+              <div className="flex items-end pb-2">
+                <Toggle checked={clearKey} onChange={(v) => { setClearKey(v); if (v) setApiKey(""); }} label="Remove the stored key" />
+              </div>
+            )}
+            <Field label="Structured output">
+              {(id) => (
+                <Select id={id} value={method} onChange={(e) => setMethod(e.target.value as StructuredMethod)}>
+                  <option value="function_calling">Function calling</option>
+                  <option value="json_schema">JSON schema</option>
+                  <option value="json_mode">JSON mode</option>
+                </Select>
+              )}
+            </Field>
+            <Field label="Temperature" hint="0 gives the most repeatable analyses">
+              {(id) => <Input id={id} type="number" min={0} max={2} step={0.1} value={temperature} onChange={(e) => setTemperature(e.target.value)} />}
+            </Field>
+          </>
+        )}
+      </div>
+      {current.can_store_api_key === false && provider === "openai_compatible" && (
+        <p className="mt-4 text-xs text-warn">SETTINGS_ENCRYPTION_KEY is not configured on the agent service, so an API key cannot be stored from here.</p>
+      )}
+      {check.data && (
+        <p className="mt-4 rounded-md border border-ok/30 bg-ok/10 px-3 py-2 text-xs text-ok">
+          Reachable: {String(check.data.provider ?? "")} / {String(check.data.model ?? "")} replied “{String(check.data.reply ?? "")}”.
+        </p>
+      )}
+      <div className="mt-4 space-y-2">
+        <InlineError error={check.error} />
+        <InlineError error={save.error} />
+      </div>
+    </Dialog>
+  );
+}
+
 function AiSettings() {
   const { can } = useAuth();
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
   const settings = useQuery({ queryKey: keys.agentSettings, queryFn: agent.settings });
-  const test = useMutation({ mutationFn: agent.testProvider });
+  const test = useMutation({ mutationFn: () => agent.testProvider() });
+  const reset = useMutation({
+    mutationFn: agent.resetSettings,
+    onSuccess: (data) => queryClient.setQueryData(keys.agentSettings, data),
+  });
+  const writable = can(P.settingsWrite);
   return (
     <Card>
       <CardHeader
         title="LLM provider and agent limits"
-        description="Configured through the agent service environment (LLM_*, AGENT_* in .env)"
+        description="The provider can be changed here at runtime; agent limits come from the agent service environment (AGENT_*)"
         actions={
-          can(P.settingsWrite) && (
-            <Button size="sm" icon={<Plug className="size-3.5" />} loading={test.isPending} onClick={() => test.mutate()}>
-              Test connection
-            </Button>
+          writable && (
+            <div className="flex gap-2">
+              <Button size="sm" icon={<Plug className="size-3.5" />} loading={test.isPending} onClick={() => test.mutate()}>
+                Test connection
+              </Button>
+              <Button size="sm" variant="primary" icon={<Pencil className="size-3.5" />} disabled={!settings.data} onClick={() => setEditing(true)}>
+                Change provider
+              </Button>
+            </div>
           )
         }
       />
@@ -61,25 +210,45 @@ function AiSettings() {
           </p>
         )}
         <InlineError error={test.error} />
+        <InlineError error={reset.error} />
         <QueryView query={settings} skeleton={<Skeleton className="h-48" />}>
           {(s) => (
-            <KeyValue
-              items={[
-                ["Provider", <Badge key="p" tone={s.provider === "mock" ? "neutral" : "accent"}>{s.provider}</Badge>],
-                ["Model", s.model],
-                ["Base URL", s.base_url ?? "–"],
-                ["API key", s.api_key_configured ? "configured (never shown)" : "not configured"],
-                ["Structured output", s.structured_method],
-                ["Automatic investigation", s.auto_investigate ? `on, from ${s.auto_investigate_min_severity} severity` : "off"],
-                ["Loop limits", `${s.max_iterations} iterations · ${s.max_tool_calls_per_iteration} tool calls each · ${s.run_timeout_seconds}s timeout`],
-                ["Confidence threshold", `${Math.round(s.confidence_threshold * 100)}%`],
-                ["Context budget", `${s.max_context_tokens.toLocaleString()} tokens`],
-                ["Remediation allowlist", s.remediation_allowlist.join(", ")],
-              ]}
-            />
+            <>
+              {s.error && <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-xs text-warn">{s.error}</p>}
+              <KeyValue
+                items={[
+                  ["Provider", <Badge key="p" tone={s.provider === "mock" ? "neutral" : "accent"}>{s.provider}</Badge>],
+                  [
+                    "Configured by",
+                    s.source === "dashboard" ? (
+                      <span key="src" className="flex flex-wrap items-center gap-2">
+                        dashboard{s.updated_by ? ` · ${s.updated_by}` : ""}{s.updated_at ? ` · ${formatDateTime(s.updated_at)}` : ""}
+                        {writable && (
+                          <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} loading={reset.isPending} onClick={() => reset.mutate()}>
+                            Use environment settings
+                          </Button>
+                        )}
+                      </span>
+                    ) : (
+                      "environment (LLM_* variables)"
+                    ),
+                  ],
+                  ["Model", s.model],
+                  ["Base URL", s.base_url ?? "–"],
+                  ["API key", s.api_key_configured ? "configured (never shown)" : "not configured"],
+                  ["Structured output", s.structured_method],
+                  ["Automatic investigation", s.auto_investigate ? `on, from ${s.auto_investigate_min_severity} severity` : "off"],
+                  ["Loop limits", `${s.max_iterations} iterations · ${s.max_tool_calls_per_iteration} tool calls each · ${s.run_timeout_seconds}s timeout`],
+                  ["Confidence threshold", `${Math.round(s.confidence_threshold * 100)}%`],
+                  ["Context budget", `${s.max_context_tokens.toLocaleString()} tokens`],
+                  ["Remediation allowlist", s.remediation_allowlist.join(", ")],
+                ]}
+              />
+            </>
           )}
         </QueryView>
       </div>
+      {editing && settings.data && <ProviderDialog current={settings.data} onClose={() => setEditing(false)} />}
     </Card>
   );
 }

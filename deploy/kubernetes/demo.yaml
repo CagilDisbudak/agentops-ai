@@ -1,0 +1,443 @@
+# Demo services can be broken on purpose from the dashboard. They hold only the token-verification key and a
+# database login limited to the demo schema. Their readiness probe is the liveness
+# endpoint: a degraded demo service keeps receiving traffic so AgentOps (not Kubernetes) has to detect,
+# diagnose and remediate it. A crashed process is still restarted by the kubelet.
+apiVersion: v1
+kind: Service
+metadata:
+  name: user-service
+  labels: { app.kubernetes.io/name: user-service }
+spec:
+  selector: { app.kubernetes.io/name: user-service }
+  ports: [{ name: http, port: 9001, targetPort: http }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-service
+  labels: { app.kubernetes.io/name: user-service, agentops.io/tier: demo }
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: { app.kubernetes.io/name: user-service }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: user-service, agentops.io/tier: demo }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9001"
+    spec:
+      serviceAccountName: agentops-app
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: wait-for-migrations
+          image: agentops/migrate
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "until alembic current 2>/dev/null | grep -q '(head)'; do echo 'waiting for database migrations'; sleep 3; done"]
+          envFrom: [{ configMapRef: { name: agentops-config } }]
+          env:
+            - { name: DEMO_DATABASE_USER, value: "agentops_demo" }
+            - name: DEMO_DATABASE_PASSWORD
+              valueFrom: { secretKeyRef: { name: agentops-secrets, key: DEMO_DATABASE_PASSWORD } }
+            - { name: DATABASE_URL, value: "postgresql+asyncpg://$(DEMO_DATABASE_USER):$(DEMO_DATABASE_PASSWORD)@postgres:5432/$(POSTGRES_DB)" }
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: user-service
+          image: agentops/demo-service
+          imagePullPolicy: IfNotPresent
+          ports: [{ name: http, containerPort: 9001 }]
+          envFrom: [{ configMapRef: { name: agentops-config } }]
+          env:
+            - { name: DEMO_DATABASE_USER, value: "agentops_demo" }
+            - name: DEMO_DATABASE_PASSWORD
+              valueFrom: { secretKeyRef: { name: agentops-secrets, key: DEMO_DATABASE_PASSWORD } }
+            - { name: DATABASE_URL, value: "postgresql+asyncpg://$(DEMO_DATABASE_USER):$(DEMO_DATABASE_PASSWORD)@postgres:5432/$(POSTGRES_DB)" }
+            - { name: SERVICE_NAME, value: "user-service" }
+            - { name: DEMO_ROLE, value: "user" }
+            - { name: PORT, value: "9001" }
+            - { name: TRUSTED_PROXY_HOPS, value: "2" }
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 3
+            failureThreshold: 40
+          readinessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 1, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: jwt-public, mountPath: /etc/agentops/jwt-public, readOnly: true }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: jwt-public, configMap: { name: jwt-public } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-service
+  labels: { app.kubernetes.io/name: order-service }
+spec:
+  selector: { app.kubernetes.io/name: order-service }
+  ports: [{ name: http, port: 9002, targetPort: http }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-service
+  labels: { app.kubernetes.io/name: order-service, agentops.io/tier: demo }
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: { app.kubernetes.io/name: order-service }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: order-service, agentops.io/tier: demo }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9002"
+    spec:
+      serviceAccountName: agentops-app
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: wait-for-migrations
+          image: agentops/migrate
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "until alembic current 2>/dev/null | grep -q '(head)'; do echo 'waiting for database migrations'; sleep 3; done"]
+          envFrom: [{ configMapRef: { name: agentops-config } }]
+          env:
+            - { name: DEMO_DATABASE_USER, value: "agentops_demo" }
+            - name: DEMO_DATABASE_PASSWORD
+              valueFrom: { secretKeyRef: { name: agentops-secrets, key: DEMO_DATABASE_PASSWORD } }
+            - { name: DATABASE_URL, value: "postgresql+asyncpg://$(DEMO_DATABASE_USER):$(DEMO_DATABASE_PASSWORD)@postgres:5432/$(POSTGRES_DB)" }
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: order-service
+          image: agentops/demo-service
+          imagePullPolicy: IfNotPresent
+          ports: [{ name: http, containerPort: 9002 }]
+          envFrom: [{ configMapRef: { name: agentops-config } }]
+          env:
+            - { name: DEMO_DATABASE_USER, value: "agentops_demo" }
+            - name: DEMO_DATABASE_PASSWORD
+              valueFrom: { secretKeyRef: { name: agentops-secrets, key: DEMO_DATABASE_PASSWORD } }
+            - { name: DATABASE_URL, value: "postgresql+asyncpg://$(DEMO_DATABASE_USER):$(DEMO_DATABASE_PASSWORD)@postgres:5432/$(POSTGRES_DB)" }
+            - { name: SERVICE_NAME, value: "order-service" }
+            - { name: DEMO_ROLE, value: "order" }
+            - { name: PORT, value: "9002" }
+            - { name: TRUSTED_PROXY_HOPS, value: "2" }
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 3
+            failureThreshold: 40
+          readinessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 1, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: jwt-public, mountPath: /etc/agentops/jwt-public, readOnly: true }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: jwt-public, configMap: { name: jwt-public } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-service
+  labels: { app.kubernetes.io/name: payment-service }
+spec:
+  selector: { app.kubernetes.io/name: payment-service }
+  ports: [{ name: http, port: 9003, targetPort: http }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-service
+  labels: { app.kubernetes.io/name: payment-service, agentops.io/tier: demo }
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: { app.kubernetes.io/name: payment-service }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: payment-service, agentops.io/tier: demo }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9003"
+    spec:
+      serviceAccountName: agentops-app
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: wait-for-migrations
+          image: agentops/migrate
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "until alembic current 2>/dev/null | grep -q '(head)'; do echo 'waiting for database migrations'; sleep 3; done"]
+          envFrom: [{ configMapRef: { name: agentops-config } }]
+          env:
+            - { name: DEMO_DATABASE_USER, value: "agentops_demo" }
+            - name: DEMO_DATABASE_PASSWORD
+              valueFrom: { secretKeyRef: { name: agentops-secrets, key: DEMO_DATABASE_PASSWORD } }
+            - { name: DATABASE_URL, value: "postgresql+asyncpg://$(DEMO_DATABASE_USER):$(DEMO_DATABASE_PASSWORD)@postgres:5432/$(POSTGRES_DB)" }
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: payment-service
+          image: agentops/demo-service
+          imagePullPolicy: IfNotPresent
+          ports: [{ name: http, containerPort: 9003 }]
+          envFrom: [{ configMapRef: { name: agentops-config } }]
+          env:
+            - { name: DEMO_DATABASE_USER, value: "agentops_demo" }
+            - name: DEMO_DATABASE_PASSWORD
+              valueFrom: { secretKeyRef: { name: agentops-secrets, key: DEMO_DATABASE_PASSWORD } }
+            - { name: DATABASE_URL, value: "postgresql+asyncpg://$(DEMO_DATABASE_USER):$(DEMO_DATABASE_PASSWORD)@postgres:5432/$(POSTGRES_DB)" }
+            - { name: SERVICE_NAME, value: "payment-service" }
+            - { name: DEMO_ROLE, value: "payment" }
+            - { name: PORT, value: "9003" }
+            - { name: TRUSTED_PROXY_HOPS, value: "2" }
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 3
+            failureThreshold: 40
+          readinessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 1, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: jwt-public, mountPath: /etc/agentops/jwt-public, readOnly: true }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: jwt-public, configMap: { name: jwt-public } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inventory-service
+  labels: { app.kubernetes.io/name: inventory-service }
+spec:
+  selector: { app.kubernetes.io/name: inventory-service }
+  ports: [{ name: http, port: 9004, targetPort: http }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory-service
+  labels: { app.kubernetes.io/name: inventory-service, agentops.io/tier: demo }
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: { app.kubernetes.io/name: inventory-service }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: inventory-service, agentops.io/tier: demo }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9004"
+    spec:
+      serviceAccountName: agentops-app
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: wait-for-migrations
+          image: agentops/migrate
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "until alembic current 2>/dev/null | grep -q '(head)'; do echo 'waiting for database migrations'; sleep 3; done"]
+          envFrom: [{ configMapRef: { name: agentops-config } }]
+          env:
+            - { name: DEMO_DATABASE_USER, value: "agentops_demo" }
+            - name: DEMO_DATABASE_PASSWORD
+              valueFrom: { secretKeyRef: { name: agentops-secrets, key: DEMO_DATABASE_PASSWORD } }
+            - { name: DATABASE_URL, value: "postgresql+asyncpg://$(DEMO_DATABASE_USER):$(DEMO_DATABASE_PASSWORD)@postgres:5432/$(POSTGRES_DB)" }
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: inventory-service
+          image: agentops/demo-service
+          imagePullPolicy: IfNotPresent
+          ports: [{ name: http, containerPort: 9004 }]
+          envFrom: [{ configMapRef: { name: agentops-config } }]
+          env:
+            - { name: DEMO_DATABASE_USER, value: "agentops_demo" }
+            - name: DEMO_DATABASE_PASSWORD
+              valueFrom: { secretKeyRef: { name: agentops-secrets, key: DEMO_DATABASE_PASSWORD } }
+            - { name: DATABASE_URL, value: "postgresql+asyncpg://$(DEMO_DATABASE_USER):$(DEMO_DATABASE_PASSWORD)@postgres:5432/$(POSTGRES_DB)" }
+            - { name: SERVICE_NAME, value: "inventory-service" }
+            - { name: DEMO_ROLE, value: "inventory" }
+            - { name: PORT, value: "9004" }
+            - { name: TRUSTED_PROXY_HOPS, value: "2" }
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 3
+            failureThreshold: 40
+          readinessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 1, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: jwt-public, mountPath: /etc/agentops/jwt-public, readOnly: true }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: jwt-public, configMap: { name: jwt-public } }
+---
+# Synthetic customer traffic for the order flow.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traffic-generator
+  labels: { app.kubernetes.io/name: traffic-generator, agentops.io/tier: demo }
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: { app.kubernetes.io/name: traffic-generator }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: traffic-generator, agentops.io/tier: demo }
+    spec:
+      serviceAccountName: agentops-app
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: traffic-generator
+          image: agentops/demo-service
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "agentops.demo.traffic"]
+          envFrom: [{ configMapRef: { name: agentops-config } }]
+          env:
+            - { name: DEMO_DATABASE_USER, value: "agentops_demo" }
+            - name: DEMO_DATABASE_PASSWORD
+              valueFrom: { secretKeyRef: { name: agentops-secrets, key: DEMO_DATABASE_PASSWORD } }
+            - { name: DATABASE_URL, value: "postgresql+asyncpg://$(DEMO_DATABASE_USER):$(DEMO_DATABASE_PASSWORD)@postgres:5432/$(POSTGRES_DB)" }
+            - { name: SERVICE_NAME, value: "traffic-generator" }
+            - { name: TRAFFIC_REQUESTS_PER_SECOND, value: "3" }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 250m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: jwt-public, mountPath: /etc/agentops/jwt-public, readOnly: true }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: jwt-public, configMap: { name: jwt-public } }

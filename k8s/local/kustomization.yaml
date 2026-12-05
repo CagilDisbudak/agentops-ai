@@ -1,0 +1,34 @@
+# Local cluster (kind, Docker Desktop, minikube) with the same development defaults as docker-compose.yml.
+# NOT for anything reachable by others: the secrets below are public development values.
+#   kubectl apply -k k8s/local
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: agentops
+
+resources:
+  - ../../deploy
+
+# The token signing key pair: `make k8s-keys` creates keys/jwt.pem (private) and keys/jwt-public.pem (both
+# git-ignored). Only auth-service mounts the private key.
+configMapGenerator:
+  - name: jwt-public
+    files:
+      - jwt.pem=keys/jwt-public.pem
+
+secretGenerator:
+  - name: jwt-private
+    files:
+      - jwt.pem=keys/jwt.pem
+  - name: agentops-secrets
+    literals:
+      - POSTGRES_PASSWORD=agentops
+      - DEMO_DATABASE_PASSWORD=agentops-demo-dev
+      - DEMO_ADMIN_PASSWORD=Admin!Pass2026
+      - DEMO_ENGINEER_PASSWORD=Engineer!Pass2026
+      - DEMO_VIEWER_PASSWORD=Viewer!Pass2026
+      - INCIDENT_SERVICE_CLIENT_SECRET=dev-incident-service-secret
+      - AGENT_SERVICE_CLIENT_SECRET=dev-agent-service-secret
+      - RAG_SERVICE_CLIENT_SECRET=dev-rag-service-secret
+      - MCP_SERVER_CLIENT_SECRET=dev-mcp-server-secret
+      - GRAFANA_ADMIN_PASSWORD=agentops

@@ -12,6 +12,7 @@ from enum import StrEnum
 from statistics import mean
 from typing import Any
 
+from prometheus_client import Counter as PromCounter
 from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -189,10 +190,36 @@ def _rule_state(rule: RuleDefinition) -> dict[str, Any]:
 # ---------------------------------------------------------------------------------------------------
 # Signals -> incidents
 # ---------------------------------------------------------------------------------------------------
+SIGNALS = PromCounter("agentops_incident_signals_total", "Detection signals by outcome", ["rule", "action"])
+OPENED = PromCounter("agentops_incidents_opened_total", "Incidents opened", ["severity", "source"])
+STATUS_CHANGES = PromCounter("agentops_incident_status_changes_total", "Incident status transitions", ["status"])
+
+
+def _initialize_metrics() -> None:
+    for severity in Severity:
+        for source in ("detection", "manual"):
+            OPENED.labels(severity.value, source)
+    for status in IncidentStatus:
+        STATUS_CHANGES.labels(status.value)
+    for rule in DEFAULT_RULES:
+        for action in SignalAction:
+            SIGNALS.labels(rule.id, action.value)
+
+
 class SignalAction(StrEnum):
     CREATED = "created"
     DEDUPLICATED = "deduplicated"
     CORRELATED = "correlated"
+    #: Residual breach of a just-resolved incident (see ``IncidentManager`` settling): no new incident.
+    SETTLING = "settling"
+
+
+# Known label combinations start at 0, so increase()/rate() also count the first event after a restart.
+_initialize_metrics()
+
+#: Rules computed over a sliding rate window: they keep breaching for up to one window after the cause is fixed,
+#: typically on the callers of the repaired service.
+SETTLING_KINDS = frozenset({RuleKind.ERROR_RATE, RuleKind.LATENCY})
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,6 +240,7 @@ class IncidentManager:
         bus: EventBus,
         topology: TopologyProvider,
         correlation_window_seconds: int = 600,
+        settle_seconds: int = 120,
         max_evidence_per_incident: int = 100,
         clock: Clock = utcnow,
     ) -> None:
@@ -221,6 +249,7 @@ class IncidentManager:
         self._bus = bus
         self._topology = topology
         self._window = timedelta(seconds=correlation_window_seconds)
+        self._settle = timedelta(seconds=settle_seconds)
         self._max_evidence = max_evidence_per_incident
         self._clock = clock
 
@@ -238,6 +267,9 @@ class IncidentManager:
                     if attempt == 1:
                         raise
         await publish(self._bus, payloads)
+        SIGNALS.labels(signal.rule.id, outcome.action.value).inc()
+        if outcome.action == SignalAction.CREATED:
+            OPENED.labels(signal.severity.value, "detection").inc()
         logger.info(
             "signal_applied",
             action=outcome.action.value,
@@ -272,6 +304,10 @@ class IncidentManager:
         if target is not None:
             payloads = await self._attach(repo, target, signal, now, correlated=True)
             return SignalOutcome(SignalAction.CORRELATED, target.id, target.number), payloads
+
+        settled = await self._settling(repo, signal, related, now)
+        if settled is not None:
+            return SignalOutcome(SignalAction.SETTLING, settled.id, settled.number), []
 
         incident = await repo.add(
             Incident(
@@ -308,6 +344,24 @@ class IncidentManager:
         return SignalOutcome(SignalAction.CREATED, incident.id, incident.number), [
             event_payload(incident, IncidentCreated)
         ]
+
+    async def _settling(
+        self, repo: IncidentRepository, signal: Signal, related: set[str], now: datetime
+    ) -> Incident | None:
+        """A just-resolved incident this breach belongs to, if the breach is only the tail of its rate window.
+
+        Only for windowed rules, only when the breach started before the incident was resolved, and only during
+        the settling period: a problem that is still there afterwards (or starts after the fix) opens an incident.
+        """
+        if signal.rule.kind not in SETTLING_KINDS or self._settle.total_seconds() <= 0:
+            return None
+        for incident in await repo.resolved_since(now - self._settle):
+            services = set(incident.affected_services)
+            if incident.resolved_at is None or not (signal.service in services or related & services):
+                continue
+            if signal.first_observed_at <= incident.resolved_at:
+                return incident
+        return None
 
     async def _attach(
         self, repo: IncidentRepository, incident: Incident, signal: Signal, now: datetime, *, correlated: bool
@@ -455,6 +509,7 @@ class IncidentService:
         self, actor: Principal, *, title: str, description: str, severity: Severity, services: list[str]
     ) -> Incident:
         now = self._clock()
+        OPENED.labels(severity.value, "manual").inc()
         incident = await self._repo.add(
             Incident(
                 number=await self._repo.next_number(),
@@ -521,6 +576,7 @@ class IncidentService:
             previous = IncidentStatus(incident.status)
             ensure_transition(previous, status)
             incident.status = status.value
+            STATUS_CHANGES.labels(status.value).inc()
             if status == IncidentStatus.RESOLVED:
                 incident.resolved_at = now
             message = f"Status changed from {previous.value} to {status.value}" + (f": {comment}" if comment else "")

@@ -19,7 +19,9 @@ from agentops.notifications.service import ChannelService, NotificationService
 router = APIRouter(prefix="/api/v1/notifications", tags=["notifications"])
 ManageChannels = Depends(require_permissions(Permission.SETTINGS_WRITE))
 User = Depends(require_user)
-ENV_NAME = r"^[A-Z][A-Z0-9_]{0,63}$"
+#: Channels may only reference variables meant for notifications, so a channel cannot turn another secret
+#: (JWT key, database password, API keys) into an HMAC key or probe whether it is set.
+ENV_NAME = r"^(NOTIFY|SLACK)_[A-Z0-9_]{1,58}$"
 Severity = Literal["low", "medium", "high", "critical"]
 NOTIFICATION_TYPES = (
     "incident.created",
