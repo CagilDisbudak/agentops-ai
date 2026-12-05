@@ -90,7 +90,7 @@ def evidence_from_tool(tool: str, arguments: dict[str, Any], result: dict[str, A
             Evidence(
                 id=f"doc:{h['document_id']}:{hashlib.sha256(h['text'].encode()).hexdigest()[:8]}",
                 kind="document",
-                summary=f"{h.get('source_type')}: {h.get('title')} — {h.get('section') or ''}".strip(" —"),
+                summary=_document_summary(h),
                 content=str(h.get("text", "")),
                 source=f"doc:{h['document_id']}",
                 data={"title": h.get("title"), "source_type": h.get("source_type"), "score": h.get("score")},
@@ -104,7 +104,8 @@ def evidence_from_tool(tool: str, arguments: dict[str, Any], result: dict[str, A
                 kind="incident",
                 service=e.get("service"),
                 observed_at=e.get("observed_at"),
-                summary=f"Detection evidence ({e.get('kind')})",
+                # What the detector saw (the log line or measurement), so the reason reads as evidence.
+                summary=str(e.get("summary") or f"Detection evidence ({e.get('kind')})")[:200],
                 content=str(e.get("summary", "")),
                 source=f"incident_evidence:{e['id']}",
                 data=e.get("data") or {},
@@ -112,3 +113,17 @@ def evidence_from_tool(tool: str, arguments: dict[str, Any], result: dict[str, A
             for e in result.get("evidence", [])
         ]
     return []
+
+
+#: How each knowledge-base source is named in an evidence summary.
+_SOURCE_LABELS = {"incident": "Past incident", "runbook": "Runbook", "architecture": "Architecture note"}
+
+
+def _document_summary(hit: dict[str, Any]) -> str:
+    """A document hit as `Runbook: Database outage — Recovery steps`; a section that repeats the title is left out."""
+    source = str(hit.get("source_type") or "document")
+    title = str(hit.get("title") or "").strip()
+    section = str(hit.get("section") or "").strip()
+    label = _SOURCE_LABELS.get(source, source)
+    text = f"{title} — {section}" if section and section != title else title
+    return f"{label}: {text}" if text else label

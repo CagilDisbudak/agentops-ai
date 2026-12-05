@@ -6,14 +6,16 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from fastapi import FastAPI
+from prometheus_client import Counter
 from redis.asyncio import Redis
 
 from agentops.common.app import create_app
 from agentops.common.audit import AuditEmitter
 from agentops.common.backoff import NonRetryableError
-from agentops.common.db import Database
+from agentops.common.db import Database, utcnow
 from agentops.common.events import (
     EventBus,
     EventEnvelope,
@@ -38,6 +40,10 @@ from agentops.incidents.service import CachedRuleProvider, IncidentManager, Rule
 from agentops.incidents.topology import MetricsServiceTopology, StaticTopology, TopologyProvider
 
 logger = get_logger(__name__)
+
+STALE_EVENTS = Counter(
+    "agentops_detector_stale_events_total", "Logs and metric snapshots skipped because they were too old", ["kind"]
+)
 
 
 @dataclass
@@ -111,14 +117,30 @@ def build_container(
     )
 
 
-def detection_handler(container: IncidentContainer) -> Callable[[EventEnvelope], Awaitable[None]]:
+def detection_handler(
+    container: IncidentContainer, *, clock: Callable[[], datetime] = utcnow
+) -> Callable[[EventEnvelope], Awaitable[None]]:
+    max_age = timedelta(seconds=container.settings.max_event_age_seconds)
+
+    def stale(observed_at: datetime, kind: str) -> bool:
+        if not max_age or observed_at >= clock() - max_age:
+            return False
+        STALE_EVENTS.labels(kind).inc()
+        return True
+
     async def handle(envelope: EventEnvelope) -> None:
         if envelope.event_type == MetricsSnapshot.EVENT_TYPE:
-            signals, recoveries = await container.engine.on_snapshot(envelope.payload(MetricsSnapshot))
+            snapshot = envelope.payload(MetricsSnapshot)
+            if stale(snapshot.timestamp, "metrics"):
+                return
+            signals, recoveries = await container.engine.on_snapshot(snapshot)
             for recovery in recoveries:
                 await container.manager.handle_recovery(recovery)
         elif envelope.event_type == LogIngested.EVENT_TYPE:
-            signals = await container.engine.on_log(envelope.payload(LogIngested))
+            log = envelope.payload(LogIngested)
+            if stale(log.timestamp, "log"):
+                return
+            signals = await container.engine.on_log(log)
         else:
             raise NonRetryableError(f"Unexpected event type {envelope.event_type}")
         for signal in signals:

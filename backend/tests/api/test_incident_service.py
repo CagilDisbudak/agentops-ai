@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 
 import httpx
@@ -271,6 +271,39 @@ class TestDeduplicationAndCorrelation:
             await env.client.get(f"/api/v1/incidents/{first.incident_id}/evidence", headers=bearer(make_token()))
         ).json()
         assert len(evidence) == 5
+
+    async def test_a_log_line_cited_by_two_signals_is_stored_once(
+        self, env: Env, make_token: Callable[..., str]
+    ) -> None:
+        def citing(rule_id: str, refs: list[str]) -> Signal:
+            base = signal(rule_id, "payment-service")
+            items = tuple(
+                EvidenceItem(
+                    kind="log", ref_id=ref, service="payment-service", observed_at=base.observed_at, summary=ref
+                )
+                for ref in refs
+            )
+            return replace(base, evidence=items)
+
+        first = await env.manager.handle_signal(citing("db_connection_failure", ["101", "102"]))
+        await env.manager.handle_signal(citing("repeated_exceptions", ["102", "103", "103"]))
+        evidence = (
+            await env.client.get(f"/api/v1/incidents/{first.incident_id}/evidence", headers=bearer(make_token()))
+        ).json()
+        assert sorted(e["ref_id"] for e in evidence) == ["101", "102", "103"]
+
+    async def test_resolved_incidents_can_be_listed_by_resolution_time(
+        self, env: Env, make_token: Callable[..., str]
+    ) -> None:
+        older = await env.manager.handle_signal(signal("high_cpu", "payment-service"))
+        newer = await env.manager.handle_signal(signal("high_cpu", "user-service"))
+        token = make_token()
+        await self.resolve(env, token, newer.incident_id)
+        await self.resolve(env, token, older.incident_id)  # created first, resolved last
+        page = (await env.client.get("/api/v1/incidents?status=RESOLVED&sort=resolved", headers=bearer(token))).json()
+        assert [i["id"] for i in page["items"][:2]] == [str(older.incident_id), str(newer.incident_id)]
+        default = (await env.client.get("/api/v1/incidents?status=RESOLVED", headers=bearer(token))).json()
+        assert default["items"][0]["id"] == str(newer.incident_id)
 
     async def test_recovery_is_recorded_on_the_timeline(self, env: Env, make_token: Callable[..., str]) -> None:
         first = await env.manager.handle_signal(signal("high_cpu", "payment-service"))

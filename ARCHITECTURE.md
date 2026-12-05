@@ -218,6 +218,9 @@ flowchart LR
 - **Cooldowns** per rule and service throttle repeats; a repeat after the cooldown deduplicates into the open incident.
 - **Correlation** uses the dependency graph from the metrics service (read with a client-credentials token): a 5xx spike in `order-service` joins an open `payment-service` database incident instead of opening a second one.
 - **Settling** (`SETTLE_SECONDS`, default 120): rate-window rules (5xx rate, latency) keep breaching for up to one window after the cause is fixed, typically on the callers of the repaired service. Such a breach is not turned into a new incident when it started before a related incident was resolved and the resolution is recent; the rule is re-armed, so a breach that outlasts the settling period, or starts after the fix, opens an incident as usual.
+- **Stale input** (`MAX_EVENT_AGE_SECONDS`, default 300): logs and metric snapshots older than this are skipped (counted in `agentops_detector_stale_events_total`). After a consumer outage the detector catches up on a backlog, and replaying it would open incidents for problems that are long over.
+- **Stalled probes:** the metrics collector does not record a round in which every readiness probe timed out at once (with at least three services). Services fail on their own; all of them going silent in the same second means the collector or its host was stalled, and recording it would open an incident per service.
+- **Evidence** is stored once per record: related signals often cite the same log lines, which are attached to the incident only the first time.
 - **MTTD** = incident creation − first breaching observation; **MTTR** = resolution − creation.
 
 ## 6. AI Agent Design

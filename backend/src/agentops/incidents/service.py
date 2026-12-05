@@ -413,7 +413,17 @@ class IncidentManager:
 
     async def _store_evidence(self, repo: IncidentRepository, incident: Incident, signal: Signal) -> None:
         room = self._max_evidence - await repo.evidence_count(incident.id)
-        for item in signal.evidence[: max(0, room)]:
+        # Related signals often cite the same log lines; each stored record is attached once.
+        seen = await repo.evidence_refs(incident.id)
+        fresh = []
+        for item in signal.evidence:
+            key = (item.kind, str(item.ref_id)) if item.ref_id is not None else None
+            if key is not None:
+                if key in seen:
+                    continue
+                seen.add(key)
+            fresh.append(item)
+        for item in fresh[: max(0, room)]:
             repo.add_evidence(
                 IncidentEvidence(
                     incident_id=incident.id,

@@ -64,7 +64,7 @@ Legend — **Perm** column lists the required permission (see RBAC matrix below)
 
 | Method | Path | Perm | Description |
 |---|---|---|---|
-| GET | `/incidents` | `incidents:read` | filter `status[]`, `severity[]`, `service`, `q`, `active`, `start`, `end`, `limit`, `offset` |
+| GET | `/incidents` | `incidents:read` | filter `status[]`, `severity[]`, `service`, `q`, `active`, `start`, `end`, `limit`, `offset`; `sort=created` (newest first, default) or `sort=resolved` (most recently resolved first) |
 | POST | `/incidents` | `incidents:write` | manual incident `{title, description, severity, affected_services}` |
 | GET | `/incidents/{ref}` | `incidents:read` | `ref` = UUID, number or `INC-0042` |
 | PATCH | `/incidents/{ref}` | `incidents:write` | `{status?, severity?, resolution_summary?, comment?}`; invalid transitions → 409 (audited). Resolving rejects open approvals (`approval_cancelled`) and generates a report |

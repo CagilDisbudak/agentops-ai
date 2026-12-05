@@ -32,6 +32,8 @@ class IncidentFilter:
     start: datetime | None = None
     end: datetime | None = None
     active_only: bool = False
+    #: "created" (newest first, the default) or "resolved" (most recently resolved first).
+    sort: str = "created"
 
 
 class IncidentRepository:
@@ -91,6 +93,13 @@ class IncidentRepository:
         stmt = select(func.count()).select_from(IncidentEvidence).where(IncidentEvidence.incident_id == incident_id)
         return int(await self.session.scalar(stmt) or 0)
 
+    async def evidence_refs(self, incident_id: uuid.UUID) -> set[tuple[str, str]]:
+        """(kind, ref_id) of the evidence already attached, for items that point at a stored record."""
+        stmt = select(IncidentEvidence.kind, IncidentEvidence.ref_id).where(
+            IncidentEvidence.incident_id == incident_id, IncidentEvidence.ref_id.is_not(None)
+        )
+        return {(kind, str(ref)) for kind, ref in (await self.session.execute(stmt)).all()}
+
     def _conditions(self, f: IncidentFilter) -> list[ColumnElement[bool]]:
         conditions: list[ColumnElement[bool]] = []
         if f.active_only:
@@ -114,7 +123,12 @@ class IncidentRepository:
     async def search(self, f: IncidentFilter, *, limit: int, offset: int) -> tuple[list[Incident], int]:
         conditions = self._conditions(f)
         total = int(await self.session.scalar(select(func.count()).select_from(Incident).where(*conditions)) or 0)
-        stmt = select(Incident).where(*conditions).order_by(Incident.created_at.desc()).limit(limit).offset(offset)
+        order = (
+            (Incident.resolved_at.desc().nulls_last(), Incident.created_at.desc())
+            if f.sort == "resolved"
+            else (Incident.created_at.desc(),)
+        )
+        stmt = select(Incident).where(*conditions).order_by(*order).limit(limit).offset(offset)
         return list((await self.session.execute(stmt)).scalars()), total
 
     async def resolved_since(self, since: datetime) -> list[Incident]:

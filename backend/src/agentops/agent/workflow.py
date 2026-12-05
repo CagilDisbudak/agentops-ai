@@ -70,6 +70,10 @@ logger = get_logger(__name__)
 T = TypeVar("T", bound=BaseModel)
 
 
+def _actions(n: int) -> str:
+    return "1 remediation action" if n == 1 else f"{n} remediation actions"
+
+
 class InvestigationState(TypedDict, total=False):
     run_id: str
     incident_id: str
@@ -746,7 +750,7 @@ class InvestigationWorkflow:
         await self.incidents.set_status(
             state["incident"]["id"],
             "OPEN",
-            f"Investigation complete; {len(actions)} remediation action(s) proposed for human review.",
+            f"Investigation complete; {_actions(len(actions))} proposed for human review.",
         )
         await ctx.recorder.step(
             "finalize",
@@ -770,7 +774,7 @@ class InvestigationWorkflow:
         await self.incidents.attach_analysis(incident_id, analysis, remediation, summary)
         actions = remediation.get("actions", [])
         await self.incidents.set_status(
-            incident_id, "AWAITING_APPROVAL", f"{len(actions)} remediation action(s) awaiting human approval."
+            incident_id, "AWAITING_APPROVAL", f"{_actions(len(actions))} awaiting human approval."
         )
         evidence = [
             {"evidence_id": e.get("evidence_id"), "relevance": e.get("relevance")} for e in analysis.get("evidence", [])

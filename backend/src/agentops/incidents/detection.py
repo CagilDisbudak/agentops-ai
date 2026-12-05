@@ -163,8 +163,15 @@ class DetectionEngine:
             RuleKind.LATENCY: " ms",
             RuleKind.CONSUMER_LAG: " messages",
         }.get(rule.kind, "")
-        shown = f"{value:.1%}" if rule.kind == RuleKind.ERROR_RATE and value is not None else f"{value:.1f}{unit}"
-        return f"{rule.name}: {shown} (threshold {rule.params.get('threshold')}, {streak} consecutive checks)"
+        threshold = rule.params.get("threshold")
+
+        def show(number: object) -> str:
+            # The error rate is a share of requests (0.05), shown as a percentage like the measurement itself.
+            if not isinstance(number, int | float):
+                return "?"
+            return f"{number:.1%}" if rule.kind == RuleKind.ERROR_RATE else f"{number:.1f}{unit}"
+
+        return f"{rule.name}: {show(value)} (threshold {show(threshold)}, {streak} consecutive checks)"
 
     async def on_log(self, log: LogIngested) -> list[Signal]:
         signals: list[Signal] = []

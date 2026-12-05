@@ -185,6 +185,9 @@ async def list_incidents(
     active: bool = False,
     start: datetime | None = None,
     end: datetime | None = None,
+    sort: Literal["created", "resolved"] = Query(
+        "created", description="Newest first, or most recently resolved first"
+    ),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     _: Principal = ReadIncidents,
@@ -197,6 +200,7 @@ async def list_incidents(
         start=start,
         end=end,
         active_only=active,
+        sort=sort,
     )
     items, total = await service.search(filters, limit=limit, offset=offset)
     return IncidentPage(items=[IncidentOut.model_validate(i) for i in items], total=total, limit=limit, offset=offset)

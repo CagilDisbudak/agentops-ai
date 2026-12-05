@@ -27,6 +27,8 @@ class ProbeResult:
     status: ServiceStatus
     reason: str | None
     info: dict[str, Any] = field(default_factory=dict)
+    #: The probe got no answer in time (as opposed to a refused connection or an error status).
+    timed_out: bool = False
 
 
 class HealthProber:
@@ -37,7 +39,7 @@ class HealthProber:
         try:
             response = await self._http.get(f"{target.base_url}/health/ready")
         except httpx.TimeoutException:
-            return ProbeResult(target.name, ServiceStatus.DOWN, "readiness probe timed out")
+            return ProbeResult(target.name, ServiceStatus.DOWN, "readiness probe timed out", timed_out=True)
         except httpx.HTTPError as exc:
             return ProbeResult(target.name, ServiceStatus.DOWN, f"readiness probe failed: {type(exc).__name__}")
         if response.status_code == 200:

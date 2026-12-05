@@ -80,6 +80,8 @@ class FakeCluster:
             result.append({"metric": {"service": "order-service-nan"}, "value": [time.time(), "NaN"]})
             return httpx.Response(200, json={"status": "success", "data": {"resultType": "vector", "result": result}})
         state = self.health[host]
+        if state == "timeout":
+            raise httpx.ReadTimeout("timed out", request=request)
         if state == "down":
             raise httpx.ConnectError("[Errno 111] Connection refused", request=request)
         if request.url.path == "/service-info":
@@ -180,6 +182,24 @@ async def test_health_events_only_on_status_change(metrics_env: MetricsEnv) -> N
         "degraded",
         "healthy",
     )
+
+
+async def test_a_round_where_every_probe_times_out_is_not_recorded(metrics_env: MetricsEnv) -> None:
+    await metrics_env.collector.collect_once()
+    published = len(metrics_env.bus.envelopes(METRICS_SNAPSHOTS)), len(metrics_env.bus.envelopes(SERVICES_HEALTH))
+    # The host stalls: every probe times out in the same round. Nothing is marked down.
+    metrics_env.cluster.health = dict.fromkeys(metrics_env.cluster.health, "timeout")
+    assert await metrics_env.collector.collect_once() == []
+    assert (
+        len(metrics_env.bus.envelopes(METRICS_SNAPSHOTS)),
+        len(metrics_env.bus.envelopes(SERVICES_HEALTH)),
+    ) == published
+
+    # One service timing out on its own is a real failure.
+    metrics_env.cluster.health = {**dict.fromkeys(metrics_env.cluster.health, 200), "user-service": "timeout"}
+    snapshots = {s.service: s for s in await metrics_env.collector.collect_once()}
+    assert not snapshots["user-service"].up
+    assert snapshots["order-service"].up
 
 
 async def test_prometheus_outage_keeps_health_monitoring(metrics_env: MetricsEnv) -> None:

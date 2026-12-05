@@ -29,6 +29,10 @@ SNAPSHOT_METRICS = (
     "consumer_lag",
 )
 
+#: With at least this many services, a round in which every probe timed out is not believed: services fail on
+#: their own, while all of them going silent in the same second means the collector or its host was stalled.
+STALL_MIN_TARGETS = 3
+
 
 class MetricsCollector:
     def __init__(
@@ -88,6 +92,10 @@ class MetricsCollector:
             self._lags(),
         )
         now = self._clock()
+        if len(probes) >= STALL_MIN_TARGETS and all(p.timed_out for p in probes):
+            # Recording this round would mark every service down and open an incident for each of them.
+            logger.warning("probe_round_inconclusive", services=len(probes), reason="every readiness probe timed out")
+            return []
         snapshots: list[MetricsSnapshot] = []
         changes: list[ServiceHealthChanged] = []
         async with self._db.session() as session:
