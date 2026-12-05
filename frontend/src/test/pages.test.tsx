@@ -183,3 +183,17 @@ describe("languages", () => {
     expect(screen.getByText("Payment Service")).toBeInTheDocument();
   });
 });
+
+describe("command palette", () => {
+  it("opens with Ctrl+K and jumps to a page", async () => {
+    mockApi(...session("engineer"));
+    const router = renderAt("/knowledge");
+    await screen.findByRole("heading", { name: "Knowledge base" });
+    await userEvent.keyboard("{Control>}k{/Control}");
+    const dialog = await screen.findByRole("dialog", { name: "Quick search" });
+    await userEvent.type(within(dialog).getByRole("textbox"), "decis");
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/approvals"));
+    expect(screen.queryByRole("dialog", { name: "Quick search" })).not.toBeInTheDocument();
+  });
+});

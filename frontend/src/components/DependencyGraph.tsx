@@ -75,8 +75,10 @@ export function DependencyGraph({ topology, onSelect, selected }: {
               key={`${e.source}-${e.target}`}
               d={`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2 - 2},${y2}`}
               fill="none"
-              stroke="var(--color-muted)"
+              stroke="var(--color-accent-strong)"
+              strokeOpacity={0.45}
               strokeWidth={1.4}
+              className="flow-line"
               markerEnd="url(#arrow)"
             />
           );
@@ -102,6 +104,7 @@ export function DependencyGraph({ topology, onSelect, selected }: {
                 stroke={selected === id ? "var(--color-accent)" : "var(--color-border)"}
                 strokeWidth={selected === id ? 2 : 1}
               />
+              <circle cx={16} cy={H / 2} r={9} fill={STATUS_COLOR[status]} opacity={0.18} />
               <circle cx={16} cy={H / 2} r={5} fill={STATUS_COLOR[status]} />
               <text x={30} y={H / 2 - 4} fill="var(--color-fg)" fontSize={12} fontWeight={600}>
                 {(node?.label ?? id).slice(0, 20)}

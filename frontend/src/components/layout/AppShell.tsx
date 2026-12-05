@@ -13,6 +13,7 @@ import {
   Menu,
   Moon,
   ScrollText,
+  Search,
   Server,
   Settings,
   ShieldCheck,
@@ -26,6 +27,7 @@ import { Link, NavLink, Outlet, useNavigate } from "react-router";
 import { approvals, keys, notifications as notificationsApi } from "@/api/endpoints";
 import type { Notification } from "@/api/types";
 import { useAuth } from "@/auth/AuthContext";
+import { CommandPalette, type PaletteItem } from "@/components/CommandPalette";
 import { Dot } from "@/components/ui";
 import { severityTone } from "@/components/badges";
 import { socket } from "@/hooks/socket";
@@ -94,12 +96,12 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const pending = usePendingApprovals();
   return (
     <nav className="flex h-full flex-col gap-6 overflow-y-auto px-3 py-5" aria-label={t("nav.main")}>
-      <Link to="/" className="flex items-center gap-2.5 px-2" onClick={onNavigate}>
-        <span className="flex size-9 items-center justify-center rounded-xl bg-accent-strong text-white shadow-sm">
+      <Link to="/" className="flex items-center gap-3 px-2" onClick={onNavigate}>
+        <span className="bg-brand flex size-10 items-center justify-center rounded-xl text-white shadow-[0_8px_24px_-8px_rgba(79,70,229,0.7)]">
           <Activity className="size-5" />
         </span>
         <span>
-          <span className="block text-base font-semibold tracking-tight">AgentOps</span>
+          <span className="text-gradient block text-lg font-bold tracking-tight">AgentOps</span>
           <span className="block text-xs text-muted">{t("app.tagline")}</span>
         </span>
       </Link>
@@ -117,8 +119,10 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                 title={t(item.hint)}
                 className={({ isActive }) =>
                   cn(
-                    "flex items-center gap-3 rounded-lg px-2.5 py-2 text-[15px] transition-colors",
-                    isActive ? "bg-accent/10 font-medium text-accent" : "text-fg/80 hover:bg-surface-2 hover:text-fg",
+                    "relative flex items-center gap-3 rounded-xl px-3 py-2 text-[15px] transition-all",
+                    isActive
+                      ? "bg-accent-strong/10 font-semibold text-accent before:absolute before:-left-3 before:top-2 before:bottom-2 before:w-1 before:rounded-r-full before:bg-[linear-gradient(var(--color-accent-strong),var(--color-brand-2))]"
+                      : "text-fg/75 hover:bg-surface-2 hover:text-fg",
                   )
                 }
               >
@@ -282,16 +286,38 @@ function UserMenu() {
   );
 }
 
+function usePaletteItems(): PaletteItem[] {
+  const { can } = useAuth();
+  const t = useT();
+  return NAV.flatMap((group) =>
+    group.items
+      .filter((item) => !item.permission || can(item.permission))
+      .map((item) => ({ id: item.to, label: t(item.label), hint: t(item.hint), icon: item.icon, to: item.to })),
+  );
+}
+
 export function AppShell({ children }: { children?: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const paletteItems = usePaletteItems();
   const t = useT();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   useEffect(() => {
     socket.start();
     return () => socket.stop();
   }, []);
   return (
     <div className="flex h-full">
-      <aside className="hidden w-64 shrink-0 border-r border-border bg-surface-1 lg:block">
+      <aside className="glass hidden w-64 shrink-0 border-r border-border lg:block">
         <Sidebar />
       </aside>
       {mobileOpen && (
@@ -303,9 +329,17 @@ export function AppShell({ children }: { children?: ReactNode }) {
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-1/80 px-4 backdrop-blur sm:gap-3 sm:px-6">
+        <header className="glass sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-border px-4 sm:gap-3 sm:px-6">
           <button className="rounded-md p-2 text-muted hover:text-fg lg:hidden" onClick={() => setMobileOpen(true)} aria-label={t("header.openMenu")}>
             <Menu className="size-5" />
+          </button>
+          <button
+            onClick={() => setPaletteOpen(true)}
+            className="hidden h-10 w-full max-w-sm items-center gap-2 rounded-xl border border-border bg-surface-1/70 px-3 text-sm text-muted transition-colors hover:border-accent/40 hover:text-fg md:flex"
+          >
+            <Search className="size-4" aria-hidden />
+            <span className="flex-1 text-left">{t("palette.open")}</span>
+            <kbd className="rounded-md border border-border px-1.5 py-0.5 text-[11px]">⌘K</kbd>
           </button>
           <div className="flex-1" />
           <LiveIndicator />
@@ -317,6 +351,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
         <main className="min-h-0 flex-1 overflow-y-auto px-4 py-8 sm:px-10">
           <div className="mx-auto max-w-6xl">{children ?? <Outlet />}</div>
         </main>
+        <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} pages={paletteItems} />
       </div>
     </div>
   );

@@ -51,6 +51,16 @@ frontend/
   charts, raw parameters) sits in collapsed sections (`Collapsible`, lazily rendered where it fetches data), and terms
   such as MTTR have an `InfoTip`.
 
+## Visual system
+
+- Brand gradient (indigo → cyan) on primary actions, the logo and "AI" surfaces (`.bg-brand`, `.text-gradient`,
+  `.border-gradient` in `index.css`); soft background glows, a translucent header and sidebar (`.glass`), layered card
+  shadows and a hover lift on clickable cards (`.lift`).
+- Building blocks in `components/ui`: `StatusOrb` (pulsing status light), `RadialGauge`, `Sparkline`,
+  `AnimatedNumber` (count-up), `IconTile`, a shimmering `Skeleton` and a `Stepper` that highlights the current stage.
+- `components/CommandPalette.tsx`: ⌘K / Ctrl+K quick search over pages and incidents, fully keyboard driven.
+- Motion is CSS only (no animation library) and is switched off under `prefers-reduced-motion`.
+
 ## Conventions
 
 - **Server state** lives in TanStack Query. WebSocket events invalidate the affected query prefixes (bursts coalesced

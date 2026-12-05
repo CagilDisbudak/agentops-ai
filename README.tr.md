@@ -200,6 +200,18 @@ AgentOps'un tepkisini izleyebilirsiniz. Seçilebilecek arızalar:
   <img src="docs/images/readme/rules.png" alt="Tespit kuralları" width="49%">
 </p>
 
+### Görünüm
+- Ürünün ne yaptığını gösteren bir giriş sayfası.
+- Koyu tema.
+- Klavyeden herhangi bir sayfaya veya olaya atlamayı sağlayan ⌘K hızlı arama.
+
+<p>
+  <img src="docs/images/readme/login.png" alt="Giriş sayfası" width="49%">
+  <img src="docs/images/readme/home-dark.png" alt="Koyu temada ana sayfa" width="49%">
+</p>
+
+![Hızlı arama](docs/images/readme/palette.png)
+
 ### Telefonda
 <p align="center"><img src="docs/images/readme/mobile.png" alt="Telefonda ana sayfa" width="300"></p>
 

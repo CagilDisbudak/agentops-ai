@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, Bot, CheckCircle2, ChevronDown, FileDown, FileText, Hand, MessageSquare, ShieldAlert, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Bot, CheckCircle2, ChevronDown, FileDown, FileText, Hand, MessageSquare, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
@@ -23,6 +23,7 @@ import {
   InlineError,
   KeyValue,
   QueryView,
+  RadialGauge,
   Section,
   Select,
   Skeleton,
@@ -44,15 +45,21 @@ type Tab = "timeline" | "evidence" | "approvals" | "report" | "runs";
 function ConfidenceMeter({ value }: { value: number }) {
   const t = useT();
   const words = confidenceWords(value, t);
-  const bar = words.tone === "ok" ? "bg-ok" : words.tone === "warn" ? "bg-warn" : "bg-bad";
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <Badge tone={words.tone}>{words.label}</Badge>
-      <div className="h-2 w-32 overflow-hidden rounded-full bg-surface-3" aria-hidden>
-        <div className={cn("h-full rounded-full", bar)} style={{ width: `${Math.round(value * 100)}%` }} />
+    <div className="flex items-center gap-4">
+      <RadialGauge
+        value={value}
+        max={1}
+        size={84}
+        tone={words.tone === "ok" ? "brand" : words.tone === "warn" ? "warn" : "bad"}
+        label={<span className="text-lg">{Math.round(value * 100)}%</span>}
+      />
+      <div>
+        <Badge tone={words.tone}>{words.label}</Badge>
+        <p className="mt-1.5 flex items-center gap-1 text-sm text-muted">
+          {t("incident.confidence", { n: Math.round(value * 100) })} <InfoTip text={t("incident.confidence.tip")} />
+        </p>
       </div>
-      <span className="text-sm text-muted">{t("incident.confidence", { n: Math.round(value * 100) })}</span>
-      <InfoTip text={t("incident.confidence.tip")} />
     </div>
   );
 }
@@ -89,7 +96,16 @@ function AnalysisStory({ incident, onInvestigate, investigating }: {
   const topEvidence = grouped.slice(0, 4);
   const hiddenEvidence = grouped.slice(4).reduce((n, g) => n + g.count, 0);
   return (
-    <Card className="space-y-7 p-6 lg:col-span-2">
+    <div className="border-gradient card-shadow space-y-7 rounded-2xl p-6 lg:col-span-2">
+      <div className="flex items-center gap-3">
+        <span className="bg-brand flex size-9 items-center justify-center rounded-xl text-white shadow-[0_8px_20px_-8px_rgba(79,70,229,0.7)]">
+          <Sparkles className="size-[18px]" aria-hidden />
+        </span>
+        <div>
+          <p className="text-gradient text-sm font-bold uppercase tracking-wider">{t("incident.aiLabel")}</p>
+          <p className="text-xs text-muted">{t("incident.aiCaption")}</p>
+        </div>
+      </div>
       {analysis.prompt_injection_detected && (
         <p className="flex items-start gap-2 rounded-xl border border-warn/40 bg-warn/[0.08] px-4 py-3 text-sm">
           <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden />
@@ -135,7 +151,7 @@ function AnalysisStory({ incident, onInvestigate, investigating }: {
           </ul>
         </details>
       )}
-    </Card>
+    </div>
   );
 }
 

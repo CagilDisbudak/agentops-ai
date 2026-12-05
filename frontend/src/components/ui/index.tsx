@@ -22,11 +22,11 @@ import { cn } from "@/lib/cn";
 // -- buttons ----------------------------------------------------------------------------------------
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "success";
 const variants: Record<Variant, string> = {
-  primary: "bg-accent-strong text-white shadow-sm hover:bg-accent disabled:hover:bg-accent-strong",
+  primary: "bg-brand text-white shadow-[0_6px_20px_-8px_rgba(79,70,229,0.6)] hover:brightness-110 disabled:hover:brightness-100",
   secondary: "bg-surface-1 text-fg hover:bg-surface-2 border border-border shadow-sm",
   ghost: "text-muted hover:text-fg hover:bg-surface-2",
   danger: "bg-surface-1 text-bad border border-bad/50 hover:bg-bad/10",
-  success: "bg-ok text-white shadow-sm hover:bg-ok/90",
+  success: "bg-ok text-white shadow-[0_6px_20px_-8px_rgba(4,120,87,0.6)] hover:brightness-110",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -61,7 +61,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 
 // -- layout -----------------------------------------------------------------------------------------
 export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("rounded-2xl border border-border bg-surface-1 shadow-[0_1px_2px_rgba(15,23,42,0.04)]", className)} {...props} />;
+  return <div className={cn("card-shadow rounded-2xl border border-border bg-surface-1", className)} {...props} />;
 }
 
 export function CardHeader({
@@ -208,7 +208,7 @@ export function Toggle({ checked, onChange, label, disabled }: {
 
 // -- feedback ---------------------------------------------------------------------------------------
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("animate-pulse rounded-md bg-surface-3/70", className)} />;
+  return <div className={cn("skeleton-shimmer animate-shimmer rounded-xl", className)} />;
 }
 
 export function Spinner({ label }: { label?: string }) {
@@ -503,13 +503,15 @@ export function Stepper({ steps, current, failed, compact }: { steps: Step[]; cu
         const active = index === current;
         return (
           <li key={step.label} className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <div className={cn("h-1.5 rounded-full", done ? "bg-ok" : active ? (failed ? "bg-bad" : "bg-accent-strong") : "bg-surface-3")} />
+            <div className={cn("relative h-1.5 overflow-hidden rounded-full", done ? "bg-ok" : active ? (failed ? "bg-bad" : "bg-brand") : "bg-surface-3")}>
+              {active && !failed && <span className="skeleton-shimmer animate-shimmer absolute inset-0 opacity-40 mix-blend-overlay" aria-hidden />}
+            </div>
             {!compact && (
               <div className="flex items-start gap-1.5">
                 <span
                   className={cn(
                     "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
-                    done ? "bg-ok text-white" : active ? (failed ? "bg-bad text-white" : "bg-accent-strong text-white") : "bg-surface-3 text-muted",
+                    done ? "bg-ok text-white" : active ? (failed ? "bg-bad text-white" : "bg-brand text-white ring-4 ring-accent-strong/15") : "bg-surface-3 text-muted",
                   )}
                 >
                   {done ? <Check className="size-3" aria-hidden /> : index + 1}
@@ -538,4 +540,153 @@ export function Section({ title, tip, children, className }: { title: string; ti
       <div className="mt-2 text-[15px] leading-relaxed text-fg">{children}</div>
     </section>
   );
+}
+
+// -- visual building blocks ---------------------------------------------------------------------------
+const orbColors: Record<CalloutTone, string> = {
+  ok: "bg-ok",
+  warn: "bg-warn",
+  bad: "bg-bad",
+  info: "bg-accent-strong",
+  neutral: "bg-muted",
+};
+
+/** A glowing status light with an expanding ring, the "heartbeat" of a status. */
+export function StatusOrb({ tone, size = "lg", children }: { tone: CalloutTone; size?: "sm" | "lg"; children?: ReactNode }) {
+  const big = size === "lg";
+  return (
+    <span className={cn("relative inline-flex shrink-0 items-center justify-center", big ? "size-16" : "size-3")} aria-hidden>
+      <span className={cn("absolute inset-0 rounded-full animate-pulse-ring", orbColors[tone])} />
+      <span
+        className={cn(
+          "relative inline-flex items-center justify-center rounded-full text-white",
+          orbColors[tone],
+          big ? "size-16 shadow-[0_0_40px_-6px_currentColor]" : "size-3",
+        )}
+      >
+        {children}
+      </span>
+    </span>
+  );
+}
+
+/** A ring that fills to ``value / max`` with a label in the middle. */
+export function RadialGauge({ value, max, label, sublabel, tone = "ok", size = 132 }: {
+  value: number;
+  max: number;
+  label: ReactNode;
+  sublabel?: ReactNode;
+  tone?: "ok" | "warn" | "bad" | "brand";
+  size?: number;
+}) {
+  const stroke = 10;
+  const radius = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
+  const id = useId();
+  const colors = {
+    ok: ["var(--color-ok)", "var(--color-brand-2)"],
+    warn: ["var(--color-warn)", "#f97316"],
+    bad: ["var(--color-bad)", "var(--color-critical)"],
+    brand: ["var(--color-accent-strong)", "var(--color-brand-2)"],
+  }[tone];
+  return (
+    <div className="relative inline-flex items-center justify-center" style={{ width: size, height: size }}>
+      <svg width={size} height={size} className="-rotate-90" aria-hidden>
+        <defs>
+          <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor={colors[0]} />
+            <stop offset="100%" stopColor={colors[1]} />
+          </linearGradient>
+        </defs>
+        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--color-surface-3)" strokeWidth={stroke} />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={`url(#${id})`}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={circumference * (1 - ratio)}
+          style={{ transition: "stroke-dashoffset 1s cubic-bezier(0.22, 1, 0.36, 1)" }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+        <span className="text-2xl font-semibold tabular-nums">{label}</span>
+        {sublabel && <span className="text-xs text-muted">{sublabel}</span>}
+      </div>
+    </div>
+  );
+}
+
+/** A tiny trend line without axes. */
+export function Sparkline({ values, tone = "brand", height = 36, className }: {
+  values: number[];
+  tone?: "brand" | "ok" | "warn" | "bad";
+  height?: number;
+  className?: string;
+}) {
+  const id = useId();
+  const width = 120;
+  if (values.length < 2) return <div className={cn("h-9", className)} aria-hidden />;
+  const max = Math.max(...values, 1e-9);
+  const min = Math.min(...values, 0);
+  const span = max - min || 1;
+  const line = values
+    .map((v, i) => {
+      const x = (i / (values.length - 1)) * width;
+      const y = height - 3 - ((v - min) / span) * (height - 6);
+      return `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+  const color = { brand: "var(--color-accent-strong)", ok: "var(--color-ok)", warn: "var(--color-warn)", bad: "var(--color-bad)" }[tone];
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className={cn("h-9 w-full", className)} aria-hidden>
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity={0.28} />
+          <stop offset="100%" stopColor={color} stopOpacity={0} />
+        </linearGradient>
+      </defs>
+      <path d={`${line} L${width},${height} L0,${height} Z`} fill={`url(#${id})`} />
+      <path d={line} fill="none" stroke={color} strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+/** Counts up to ``value`` once, for headline numbers. */
+export function AnimatedNumber({ value, format = (n) => Math.round(n).toLocaleString() }: { value: number; format?: (n: number) => string }) {
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    if (typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      setShown(value);
+      return;
+    }
+    let frame = 0;
+    const start = performance.now();
+    const from = 0;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / 900);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setShown(from + (value - from) * eased);
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  return <>{format(shown)}</>;
+}
+
+/** A rounded square icon on a soft brand tint. */
+export function IconTile({ children, tone = "brand", className }: { children: ReactNode; tone?: "brand" | "ok" | "warn" | "bad" | "neutral"; className?: string }) {
+  const tones = {
+    brand: "bg-accent-strong/10 text-accent",
+    ok: "bg-ok/10 text-ok",
+    warn: "bg-warn/10 text-warn",
+    bad: "bg-bad/10 text-bad",
+    neutral: "bg-surface-2 text-muted",
+  };
+  return <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl", tones[tone], className)}>{children}</span>;
 }

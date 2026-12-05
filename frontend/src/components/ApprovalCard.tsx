@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCircle2, Clock, ShieldCheck, X, XCircle } from "lucide-react";
+import { Check, CheckCircle2, Clock, ShieldCheck, Sparkles, X, XCircle } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 
@@ -87,11 +87,15 @@ export function ApprovalCard({ approval, showIncident = true }: { approval: Appr
   const risk = riskWords(approval.risk_level, t);
   const executionError = typeof approval.execution_result.error === "string" ? approval.execution_result.error : null;
   return (
-    <Card className={cn("p-6", pending && "border-warn/50 ring-1 ring-warn/20")}>
+    <Card className={cn("relative overflow-hidden p-6", pending && "border-warn/40")}>
+      {pending && <span className="absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,var(--color-warn),#f97316,var(--color-accent-strong))]" aria-hidden />}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-muted">{t("decision.aiProposes")}</p>
-          <h3 className="mt-0.5 text-xl font-semibold">{approvalSentence(approval, t)}</h3>
+          <p className="flex items-center gap-1.5 text-sm font-medium text-muted">
+            <Sparkles className="size-4 text-accent" aria-hidden />
+            {t("decision.aiProposes")}
+          </p>
+          <h3 className="mt-1 text-2xl font-semibold tracking-tight">{approvalSentence(approval, t)}</h3>
           {showIncident && <IncidentLink id={approval.incident_id} />}
         </div>
         <ApprovalStatusBadge status={approval.status} />

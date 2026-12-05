@@ -167,6 +167,17 @@ and the AI provider.
   <img src="docs/images/readme/rules.png" alt="Detection rules" width="49%">
 </p>
 
+### Look and feel
+A sign-in page that shows what the product does, a dark theme, and a ⌘K quick search that jumps to any page or
+incident from the keyboard.
+
+<p>
+  <img src="docs/images/readme/login.png" alt="Sign-in page" width="49%">
+  <img src="docs/images/readme/home-dark.png" alt="Home page in the dark theme" width="49%">
+</p>
+
+![Quick search](docs/images/readme/palette.png)
+
 ### On a phone, in Turkish
 <p align="center"><img src="docs/images/readme/mobile.png" alt="Home page on a phone, in Turkish" width="300"></p>
 
