@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, computed_field
 
 from agentops.common.security.principal import Principal, require_permissions
 from agentops.common.security.rbac import Permission
@@ -19,6 +19,7 @@ from agentops.incidents.domain import RuleDefinition, incident_key
 from agentops.incidents.reports import ReportService, render_pdf
 from agentops.incidents.repository import IncidentFilter
 from agentops.incidents.service import IncidentService, RuleService
+from agentops.llm.languages import LANGUAGE_NAMES
 
 incidents_router = APIRouter(prefix="/api/v1/incidents", tags=["incidents"])
 rules_router = APIRouter(prefix="/api/v1/rules", tags=["detection rules"])
@@ -346,6 +347,25 @@ ReportDep = Annotated[ReportService, Depends(report_service)]
 Scalar = str | int | bool
 
 
+class ApprovalText(BaseModel):
+    """The approval's reasoning and expected impact in another language (written by the agent)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reasoning: str = Field(min_length=3, max_length=4000)
+    expected_impact: str = Field(min_length=3, max_length=2000)
+
+
+def _known_language(code: str) -> str:
+    if code not in LANGUAGE_NAMES:
+        raise ValueError(f"unsupported translation language {code!r}; expected one of {sorted(LANGUAGE_NAMES)}")
+    return code
+
+
+#: A dashboard language other than English (English is the canonical text, never a translation).
+TranslationLanguage = Annotated[str, AfterValidator(_known_language)]
+
+
 class ApprovalIn(BaseModel):
     incident: str = Field(min_length=1, max_length=100, description="Incident UUID, number or INC-key")
     action: Literal["restart_demo_service", "scale_deployment", "create_github_issue"]
@@ -356,6 +376,7 @@ class ApprovalIn(BaseModel):
     evidence: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
     agent_run_id: uuid.UUID | None = None
     ttl_seconds: int | None = Field(default=None, ge=60, le=24 * 3600)
+    translations: dict[TranslationLanguage, ApprovalText] = Field(default_factory=dict, max_length=5)
 
 
 class ApprovalOut(BaseModel):
@@ -368,6 +389,7 @@ class ApprovalOut(BaseModel):
     parameters: dict[str, Any]
     reasoning: str
     expected_impact: str
+    translations: dict[str, dict[str, str]] = Field(default_factory=dict)
     risk_level: RiskLevel
     evidence: list[dict[str, Any]]
     status: ApprovalStatus
@@ -425,6 +447,7 @@ async def request_approval(body: ApprovalIn, service: ApprovalDep, actor: Princi
         evidence=body.evidence,
         agent_run_id=body.agent_run_id,
         ttl_seconds=body.ttl_seconds,
+        translations={lang: text.model_dump() for lang, text in body.translations.items()},
     )
     return ApprovalOut.model_validate(approval)
 

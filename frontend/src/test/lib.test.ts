@@ -5,7 +5,8 @@ import { layers } from "@/components/DependencyGraph";
 import { translate } from "@/i18n";
 import { formatBytes, formatDuration, formatPercent, humanize, timeAgo, timeUntil } from "@/lib/format";
 import { TRANSITIONS } from "@/lib/incidents";
-import { nextStep } from "@/lib/narrative";
+import { localizeAnalysis, localizeApproval, localizePlan } from "@/lib/localize";
+import { incidentTitle, nextStep, ruleName } from "@/lib/narrative";
 import { hasAll, P } from "@/lib/permissions";
 import { matches } from "@/pages/LogExplorerPage";
 
@@ -75,5 +76,50 @@ describe("next step", () => {
     // Approved but not yet executing: nobody has to act, and it was not rejected.
     expect(nextStep(waiting, t, { canDecide: true, hasPendingApproval: false, fixApproved: true }).title).toBe("Fix approved");
     expect(nextStep(waiting, t, { canDecide: true, hasPendingApproval: false }).title).toBe("Handed back to the team");
+  });
+});
+
+describe("AI text translations", () => {
+  const analysis = {
+    summary: "Pool broken", primary_hypothesis: { title: "No DB", description: "Refused", likelihood: 0.9 },
+    alternative_hypotheses: [], confidence: 0.9, confidence_level: "high" as const,
+    evidence: [{ evidence_id: "log:1", relevance: "Refused" }], recommended_next_steps: ["Restart"],
+    translations: {
+      tr: { summary: "Havuz bozuk", primary_hypothesis: { title: "Veritabanı yok", description: "Reddedildi" },
+        alternative_hypotheses: [], evidence: [{ relevance: "Reddedildi" }], recommended_next_steps: ["Yeniden başlat"] },
+    },
+  };
+  it("overlays only text and keeps IDs, confidence and actions from the original", () => {
+    const { value, translated } = localizeAnalysis(analysis, "tr");
+    expect(translated).toBe(true);
+    expect(value.summary).toBe("Havuz bozuk");
+    expect(value.evidence).toEqual([{ evidence_id: "log:1", relevance: "Reddedildi" }]);
+    expect(value.primary_hypothesis.likelihood).toBe(0.9);
+    expect(value.confidence).toBe(0.9);
+  });
+  it("falls back to English for English, a missing language or a translation of another shape", () => {
+    expect(localizeAnalysis(analysis, "en").translated).toBe(false);
+    expect(localizeAnalysis({ ...analysis, translations: {} }, "tr").value.summary).toBe("Pool broken");
+    const broken = { ...analysis, translations: { tr: { ...analysis.translations.tr, evidence: [] } } };
+    expect(localizeAnalysis(broken, "tr").translated).toBe(false);
+    const plan = { summary: "s", actions: [{ action: "restart_demo_service", parameters: { service: "a" }, rationale: "r", expected_impact: "e" }],
+      translations: { tr: { summary: "ö", actions: [], rollback_plan: "", verification_steps: [] } } };
+    expect(localizePlan(plan, "tr").translated).toBe(false);
+  });
+  it("uses the approval's stored translation", () => {
+    const approval = { reasoning: "Because", expected_impact: "Downtime", translations: { tr: { reasoning: "Çünkü", expected_impact: "Kesinti" } } };
+    expect(localizeApproval(approval as never, "tr").value.reasoning).toBe("Çünkü");
+    expect(localizeApproval(approval as never, "en").value.reasoning).toBe("Because");
+  });
+});
+
+describe("detection texts", () => {
+  const tr = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate("tr", key, vars);
+  it("shows rule-generated incident titles and rule names in the user's language", () => {
+    expect(incidentTitle("Database connection failures in payment-service", tr)).toBe("payment-service veritabanı bağlantı hataları");
+    expect(incidentTitle("Repeated KeyError in order-service", tr)).toBe("order-service içinde tekrarlayan KeyError");
+    expect(incidentTitle("Checkout page is blank", tr)).toBe("Checkout page is blank"); // written by a person
+    expect(ruleName("high_latency", tr)).toBe("Aşırı yanıt gecikmesi");
+    expect(ruleName("custom_rule", tr)).toBe("custom rule");
   });
 });

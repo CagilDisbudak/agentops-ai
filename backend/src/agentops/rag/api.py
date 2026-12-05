@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -84,6 +84,8 @@ class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=2000)
     top_k: int = Field(default=5, ge=1, le=20)
     filters: Filters = Field(default_factory=Filters)
+    #: Language of the answer (the dashboard sends the user's language). Quotations stay in the source language.
+    language: Literal["en", "tr"] = "en"
 
 
 class AskResponse(BaseModel):
@@ -216,7 +218,7 @@ async def search(body: SearchRequest, service: ServiceDep, _: Principal = ReadKn
 
 @router.post("/ask", response_model=AskResponse, summary="Grounded answer with citations")
 async def ask(body: AskRequest, service: ServiceDep, _: Principal = ReadKnowledge) -> AskResponse:
-    result = await service.ask(body.question, body.filters.to_filters(), top_k=body.top_k)
+    result = await service.ask(body.question, body.filters.to_filters(), top_k=body.top_k, language=body.language)
     return AskResponse(
         answer=result.answer,
         citations=result.citations,

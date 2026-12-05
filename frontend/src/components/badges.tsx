@@ -1,18 +1,18 @@
 import type { ApprovalStatus, IncidentStatus, LogLevel, RunStatus, ServiceStatus, Severity } from "@/api/types";
-import { Badge, Dot, type Tone } from "@/components/ui";
+import { Badge, StatusText, type Tone } from "@/components/ui";
 import { type MessageKey, useT } from "@/i18n";
 import { SERVICE_STATUS_KEYS, SEVERITY_KEYS, STATUS_KEYS } from "@/lib/narrative";
 
-export const severityTone: Record<Severity, Tone> = { low: "info", medium: "warn", high: "bad", critical: "critical" };
+export const severityTone: Record<Severity, Tone> = { low: "neutral", medium: "warn", high: "bad", critical: "critical" };
 
 export function SeverityBadge({ severity }: { severity: Severity }) {
   const t = useT();
-  return <Badge tone={severityTone[severity]}>{t(SEVERITY_KEYS[severity])}</Badge>;
+  return <StatusText tone={severityTone[severity]}>{t(SEVERITY_KEYS[severity])}</StatusText>;
 }
 
-const incidentTone: Record<IncidentStatus, Tone> = {
+export const incidentTone: Record<IncidentStatus, Tone> = {
   OPEN: "bad",
-  INVESTIGATING: "accent",
+  INVESTIGATING: "info",
   AWAITING_APPROVAL: "warn",
   RESOLVING: "info",
   RESOLVED: "ok",
@@ -21,24 +21,19 @@ const incidentTone: Record<IncidentStatus, Tone> = {
 
 export function IncidentStatusBadge({ status }: { status: IncidentStatus }) {
   const t = useT();
-  return <Badge tone={incidentTone[status]}>{t(STATUS_KEYS[status])}</Badge>;
+  return <StatusText tone={incidentTone[status]}>{t(STATUS_KEYS[status])}</StatusText>;
 }
 
 export const serviceTone: Record<ServiceStatus, Tone> = { healthy: "ok", degraded: "warn", down: "bad", unknown: "neutral" };
 
 export function ServiceStatusBadge({ status }: { status: ServiceStatus }) {
   const t = useT();
-  return (
-    <Badge tone={serviceTone[status] ?? "neutral"}>
-      <Dot tone={serviceTone[status] ?? "neutral"} />
-      {t(SERVICE_STATUS_KEYS[status] ?? "service.unknown")}
-    </Badge>
-  );
+  return <StatusText tone={serviceTone[status] ?? "neutral"}>{t(SERVICE_STATUS_KEYS[status] ?? "service.unknown")}</StatusText>;
 }
 
 const approvalTone: Record<ApprovalStatus, Tone> = {
   pending: "warn",
-  approved: "accent",
+  approved: "info",
   rejected: "neutral",
   expired: "neutral",
   executing: "info",
@@ -48,11 +43,11 @@ const approvalTone: Record<ApprovalStatus, Tone> = {
 
 export function ApprovalStatusBadge({ status }: { status: ApprovalStatus }) {
   const t = useT();
-  return <Badge tone={approvalTone[status]}>{t(`approval.status.${status}` as MessageKey)}</Badge>;
+  return <StatusText tone={approvalTone[status]}>{t(`approval.status.${status}` as MessageKey)}</StatusText>;
 }
 
 const runTone: Record<RunStatus, Tone> = {
-  running: "accent",
+  running: "info",
   awaiting_approval: "warn",
   completed: "ok",
   failed: "bad",
@@ -62,10 +57,10 @@ const runTone: Record<RunStatus, Tone> = {
 
 export function RunStatusBadge({ status }: { status: RunStatus }) {
   const t = useT();
-  return <Badge tone={runTone[status]}>{t(`run.status.${status}` as MessageKey)}</Badge>;
+  return <StatusText tone={runTone[status]}>{t(`run.status.${status}` as MessageKey)}</StatusText>;
 }
 
-const levelTone: Record<LogLevel, Tone> = { DEBUG: "neutral", INFO: "info", WARNING: "warn", ERROR: "bad", CRITICAL: "critical" };
+const levelTone: Record<LogLevel, Tone> = { DEBUG: "neutral", INFO: "neutral", WARNING: "warn", ERROR: "bad", CRITICAL: "critical" };
 
 export function LogLevelBadge({ level }: { level: LogLevel }) {
   return <Badge tone={levelTone[level]} className="font-mono">{level}</Badge>;
@@ -73,5 +68,5 @@ export function LogLevelBadge({ level }: { level: LogLevel }) {
 
 export function RiskBadge({ risk }: { risk: "low" | "medium" | "high" }) {
   const t = useT();
-  return <Badge tone={risk === "high" ? "bad" : risk === "medium" ? "warn" : "info"}>{t(`risk.${risk}` as MessageKey)}</Badge>;
+  return <StatusText tone={risk === "high" ? "bad" : risk === "medium" ? "warn" : "neutral"}>{t(`risk.${risk}` as MessageKey)}</StatusText>;
 }

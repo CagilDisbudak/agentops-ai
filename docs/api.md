@@ -73,7 +73,7 @@ Legend — **Perm** column lists the required permission (see RBAC matrix below)
 | GET | `/incidents/{ref}/evidence` | `incidents:read` | related logs and metrics, `kind=log\|metric` |
 | PUT | `/incidents/{ref}/analysis` | `incidents:write` | agent attaches `{ai_analysis, suggested_remediation, summary}`; adds an `analysis_ready` timeline event |
 | GET | `/incidents/stats` | `incidents:read` | `window_hours` → active by severity/status, created/resolved counts, MTTD, MTTR, top services |
-| POST | `/approvals` | `incidents:write` | request approval `{incident, action (restart_demo_service\|scale_deployment\|create_github_issue), parameters (scalars), reasoning, expected_impact, risk_level, evidence?, agent_run_id?, ttl_seconds?}` → `201` pending; an identical open request → `409`; resolved incident → `409` |
+| POST | `/approvals` | `incidents:write` | request approval `{incident, action (restart_demo_service\|scale_deployment\|create_github_issue), parameters (scalars), reasoning, expected_impact, risk_level, evidence?, agent_run_id?, ttl_seconds?, translations? ({"tr": {reasoning, expected_impact}}, known dashboard languages only)}` → `201` pending; an identical open request → `409`; resolved incident → `409` |
 | GET | `/approvals` | `incidents:read` | filter `status` (`pending\|approved\|rejected\|expired\|executing\|executed\|failed`), `incident_id`, `limit`, `offset`; expiry is applied on read |
 | GET | `/approvals/{id}` | `incidents:read` | details incl. decision and execution result |
 | POST | `/approvals/{id}/approve` | `approvals:decide` | `{comment?}`; only `pending` → `approved` (otherwise `409`, audited as denied) |
@@ -125,7 +125,7 @@ scheme, host and port. Every change, including refused ones, is audited as `agen
 | POST | `/knowledge/documents/{id}/reindex` | `knowledge:write` | re-chunk and re-embed stored content (e.g. after changing the embedding model) |
 | POST | `/knowledge/github` | `knowledge:write` | `{repo: "owner/name", ref?, path_prefix: "docs/"}` imports `README.md` and Markdown under the prefix; idempotent (unchanged files are skipped); GitHub errors → `502`; with `GITHUB_TOKEN` set, repositories outside `GITHUB_REPOSITORIES` → `403` (the token never reaches other repositories) |
 | POST | `/knowledge/search` | `knowledge:read` | `{query, top_k, min_score?, filters: {source_types, services, tags}}` → chunks with score and citation (title, section, page, source URI); at most two chunks per document |
-| POST | `/knowledge/ask` | `knowledge:read` | `{question, top_k, filters}` → `{answer, citations, insufficient_context, tokens}`; sources are passed to the model as delimited untrusted text |
+| POST | `/knowledge/ask` | `knowledge:read` | `{question, top_k, filters, language (en\|tr)}` → `{answer, citations, insufficient_context, tokens}`; sources are passed to the model as delimited untrusted text |
 
 Resolved incidents (`incident.resolved`) are indexed automatically as `source_type=incident` documents.
 Packaged runbooks for every demo failure mode and an architecture overview are seeded on startup.

@@ -43,7 +43,7 @@ function StepRow({ step }: { step: AgentStep }) {
         <span className={cn("text-sm", step.kind === "node" ? "font-medium" : "font-mono text-xs")}>
           {step.kind === "node" ? humanize(step.name) : step.name}
         </span>
-        <Badge tone={step.kind === "tool_call" ? "info" : step.kind === "llm_call" ? "accent" : "neutral"}>{t(`runs.kind.${step.kind}` as MessageKey)}</Badge>
+        <Badge>{t(`runs.kind.${step.kind}` as MessageKey)}</Badge>
         {step.kind !== "node" && <span className="text-xs text-muted">{t("runs.inNode", { node: humanize(step.node) })}</span>}
         <span className="ml-auto text-[11px] tabular-nums text-muted">
           {step.duration_ms} ms{tokens ? ` · ${formatNumber(tokens)} tokens` : ""}

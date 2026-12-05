@@ -149,6 +149,48 @@ export function humanizeActions(text: string, t: Translate): string {
   });
 }
 
+// -- detection texts ------------------------------------------------------------------------------------
+// Incident titles are written by the detection rules from fixed English templates (incidents/domain.py); the
+// service name and exception type are the only variable parts, so they can be shown in the user's language.
+const TITLE_PATTERNS: [RegExp, MessageKey][] = [
+  [/^High HTTP 5xx error rate on ([a-z0-9-]+)$/, "title.http5xx"],
+  [/^([a-z0-9-]+) is unavailable$/, "title.unavailable"],
+  [/^Database connection failures in ([a-z0-9-]+)$/, "title.database"],
+  [/^High CPU usage on ([a-z0-9-]+)$/, "title.cpu"],
+  [/^High memory usage on ([a-z0-9-]+)$/, "title.memory"],
+  [/^Excessive response latency on ([a-z0-9-]+)$/, "title.latency"],
+  [/^Kafka consumer lag on ([a-z0-9-]+)$/, "title.consumerLag"],
+];
+const REPEATED = /^Repeated (\S+) in ([a-z0-9-]+)$/;
+
+/** An incident title in the user's language when it comes from a detection rule; manual titles are kept. */
+export function incidentTitle(title: string, t: Translate): string {
+  for (const [pattern, key] of TITLE_PATTERNS) {
+    const match = pattern.exec(title);
+    if (match) return t(key, { service: match[1] ?? "" });
+  }
+  const repeated = REPEATED.exec(title);
+  if (repeated) return t("title.repeated", { exception: repeated[1] ?? "", service: repeated[2] ?? "" });
+  return title;
+}
+
+const RULE_KEYS: Record<string, MessageKey> = {
+  http_5xx_rate: "rule.http_5xx_rate",
+  service_unavailable: "rule.service_unavailable",
+  db_connection_failure: "rule.db_connection_failure",
+  high_cpu: "rule.high_cpu",
+  high_memory: "rule.high_memory",
+  high_latency: "rule.high_latency",
+  kafka_consumer_lag: "rule.kafka_consumer_lag",
+  repeated_exceptions: "rule.repeated_exceptions",
+};
+
+/** The name of a built-in detection rule; unknown ids are shown as written. */
+export function ruleName(ruleId: string, t: Translate): string {
+  const key = RULE_KEYS[ruleId];
+  return key ? t(key) : ruleId.replace(/_/g, " ");
+}
+
 // -- evidence ----------------------------------------------------------------------------------------
 const EVIDENCE_KINDS: [string, MessageKey][] = [
   ["log:", "evidence.log"],

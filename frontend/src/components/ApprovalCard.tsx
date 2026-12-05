@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCircle2, Clock, ShieldCheck, Sparkles, X, XCircle } from "lucide-react";
+import { Bot, Check, CheckCircle2, ChevronRight, Clock, ShieldCheck, X, XCircle } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 
@@ -7,11 +7,12 @@ import { approvals, incidents, keys } from "@/api/endpoints";
 import type { Approval } from "@/api/types";
 import { useAuth } from "@/auth/AuthContext";
 import { ApprovalStatusBadge } from "@/components/badges";
-import { Badge, Button, Card, Dialog, Field, InlineError, KeyValue, Section, Textarea } from "@/components/ui";
-import { useT } from "@/i18n";
+import { Button, Card, Dialog, Field, InlineError, KeyValue, Section, StatusText, Textarea } from "@/components/ui";
+import { useI18n, useT } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { formatDateTime, timeAgo, timeUntil } from "@/lib/format";
-import { approvalSentence, evidenceKind, riskWords } from "@/lib/narrative";
+import { localizeApproval } from "@/lib/localize";
+import { approvalSentence, evidenceKind, incidentTitle, riskWords } from "@/lib/narrative";
 import { P } from "@/lib/permissions";
 
 function DecisionDialog({ approval, decision, onClose }: {
@@ -46,15 +47,15 @@ function DecisionDialog({ approval, decision, onClose }: {
       }
     >
       <div className="space-y-4">
-        <p className="text-lg font-semibold">{approvalSentence(approval, t)}</p>
+        <p className="text-sm font-medium">{approvalSentence(approval, t)}</p>
         {approve ? (
-          <ul className="space-y-2 text-sm text-muted">
+          <ul className="space-y-1.5 text-[13px] text-muted">
             <li className="flex gap-2"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden />{t("decision.approve.once")}</li>
             <li className="flex gap-2"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden />{t("decision.approve.verify")}</li>
             <li className="flex gap-2"><Clock className="mt-0.5 size-4 shrink-0" aria-hidden />{t("decision.approve.expires", { when: timeUntil(approval.expires_at) })}</li>
           </ul>
         ) : (
-          <p className="text-sm text-muted">{t("decision.reject.note")}</p>
+          <p className="text-[13px] text-muted">{t("decision.reject.note")}</p>
         )}
         <Field label={approve ? t("common.commentOptional") : t("decision.reason")}>
           {(id) => <Textarea id={id} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} />}
@@ -69,39 +70,44 @@ function IncidentLink({ id }: { id: string }) {
   const t = useT();
   const incident = useQuery({ queryKey: keys.incident(id), queryFn: () => incidents.get(id) });
   return (
-    <p className="mt-1 text-sm text-muted">
+    <p className="mt-0.5 text-[13px] text-muted">
       {t("decision.forIncident")}{" "}
-      <Link to={`/incidents/${id}`} className="font-medium text-accent hover:underline">
-        {incident.data ? incident.data.title : t("decision.openIncident")}
+      <Link to={`/incidents/${id}`} className="text-accent hover:underline">
+        {incident.data ? incidentTitle(incident.data.title, t) : t("decision.openIncident")}
       </Link>
     </p>
   );
 }
 
-export function ApprovalCard({ approval, showIncident = true }: { approval: Approval; showIncident?: boolean }) {
+export function ApprovalCard({ approval: original, showIncident = true, textLanguage }: {
+  approval: Approval;
+  showIncident?: boolean;
+  /** Language of the AI's text; defaults to the dashboard language (the incident page can force the original). */
+  textLanguage?: string;
+}) {
   const { can } = useAuth();
-  const t = useT();
+  const { t, language } = useI18n();
+  const approval = localizeApproval(original, textLanguage ?? language).value;
   const [decision, setDecision] = useState<"approve" | "reject" | null>(null);
   const pending = approval.status === "pending";
   const allowed = can(P.approvalsDecide);
   const risk = riskWords(approval.risk_level, t);
   const executionError = typeof approval.execution_result.error === "string" ? approval.execution_result.error : null;
   return (
-    <Card className={cn("relative overflow-hidden p-6", pending && "border-warn/40")}>
-      {pending && <span className="absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,var(--color-warn),#f97316,var(--color-accent-strong))]" aria-hidden />}
+    <Card className={cn("p-4", pending && "border-l-[3px] border-l-warn")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-sm font-medium text-muted">
-            <Sparkles className="size-4 text-accent" aria-hidden />
+          <p className="flex items-center gap-1.5 text-xs text-muted">
+            <Bot className="size-3.5" aria-hidden />
             {t("decision.aiProposes")}
           </p>
-          <h3 className="mt-1 text-2xl font-semibold tracking-tight">{approvalSentence(approval, t)}</h3>
+          <h3 className="mt-0.5 text-base font-semibold">{approvalSentence(approval, t)}</h3>
           {showIncident && <IncidentLink id={approval.incident_id} />}
         </div>
         <ApprovalStatusBadge status={approval.status} />
       </div>
 
-      <div className="mt-5 grid gap-6 md:grid-cols-3">
+      <div className="mt-4 grid gap-4 md:grid-cols-3">
         <Section title={t("decision.why")}>
           <p className="whitespace-pre-wrap">{approval.reasoning}</p>
         </Section>
@@ -109,13 +115,13 @@ export function ApprovalCard({ approval, showIncident = true }: { approval: Appr
           <p className="whitespace-pre-wrap">{approval.expected_impact}</p>
         </Section>
         <Section title={t("decision.risk")}>
-          <Badge tone={risk.tone}>{risk.label}</Badge>
-          <p className="mt-1.5 text-sm text-muted">{risk.explanation}</p>
+          <StatusText tone={risk.tone}>{risk.label}</StatusText>
+          <p className="mt-0.5 text-[13px] text-muted">{risk.explanation}</p>
         </Section>
       </div>
 
       {!pending && (
-        <div className="mt-5 space-y-1.5 rounded-xl bg-surface-0 px-4 py-3 text-sm">
+        <div className="mt-4 space-y-1 rounded-md bg-surface-0 px-3 py-2 text-[13px]">
           {approval.decided_by && (
             <p className="flex items-center gap-2">
               {approval.status === "rejected" || approval.status === "expired" ? (
@@ -139,28 +145,31 @@ export function ApprovalCard({ approval, showIncident = true }: { approval: Appr
       )}
 
       {pending && (
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
-          <span className="flex items-center gap-1.5 text-sm text-muted">
-            <Clock className="size-4" aria-hidden /> {t("decision.expires", { when: timeUntil(approval.expires_at) })}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+          <span className="flex items-center gap-1.5 text-xs text-muted">
+            <Clock className="size-3.5" aria-hidden /> {t("decision.expires", { when: timeUntil(approval.expires_at) })}
           </span>
           {allowed ? (
             <div className="flex gap-2">
-              <Button variant="danger" size="lg" icon={<X className="size-4" />} onClick={() => setDecision("reject")}>
+              <Button variant="danger" icon={<X />} onClick={() => setDecision("reject")}>
                 {t("decision.reject")}
               </Button>
-              <Button variant="success" size="lg" icon={<Check className="size-4" />} onClick={() => setDecision("approve")}>
+              <Button variant="success" icon={<Check />} onClick={() => setDecision("approve")}>
                 {t("decision.approve")}
               </Button>
             </div>
           ) : (
-            <span className="text-sm text-muted">{t("decision.notAllowed")}</span>
+            <span className="text-[13px] text-muted">{t("decision.notAllowed")}</span>
           )}
         </div>
       )}
 
-      <details className="group mt-5 text-sm">
-        <summary className="cursor-pointer text-muted hover:text-fg">{t("decision.technical")}</summary>
-        <div className="mt-3 space-y-3 rounded-xl bg-surface-0 p-4">
+      <details className="group mt-3 text-[13px]">
+        <summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
+          <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden />
+          {t("decision.technical")}
+        </summary>
+        <div className="mt-2 space-y-2 rounded-md bg-surface-0 p-3">
           <KeyValue
             items={[
               [t("decision.tech.action"), <span key="a" className="font-mono">{approval.action}</span>],

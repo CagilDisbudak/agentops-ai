@@ -49,6 +49,12 @@ async def test_approved_restart_is_executed_verified_and_resolves(make_harness: 
     assert request["risk_level"] in {"low", "medium", "high"} and request["evidence"]
     assert harness.incidents.transitions == ["INVESTIGATING", "AWAITING_APPROVAL"]
     assert len(harness.incidents.analyses) == 1 and run.finished_at is None
+    request = approval["request"]
+    assert "(root cause: payment-service logs repeated database connection failures" in request["reasoning"]
+    turkish = request["translations"]["tr"]
+    assert turkish["reasoning"].startswith("payment-service veritabanına bağlanamıyor;")
+    assert "(kök neden: payment-service art arda veritabanı bağlantı hataları" in turkish["reasoning"]
+    assert turkish["expected_impact"].startswith("payment-service yeniden başlarken")
     assert not harness.scenario.restarted
     paused_tokens, _ = run.prompt_tokens, run.completion_tokens
 

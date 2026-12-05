@@ -34,6 +34,16 @@ from pydantic import BaseModel
 from agentops.agent.collect import evidence_from_tool
 from agentops.agent.config import AgentSettings
 from agentops.agent.evidence import EvidenceRegistry, unknown_references, validate_plan
+from agentops.agent.localize import (
+    LocalizedText,
+    analysis_translation,
+    approval_reasoning,
+    approval_translation,
+    localize_prompt,
+    plan_translation,
+    problems,
+    source_text,
+)
 from agentops.agent.prompts import (
     ROOT_CAUSE_INSTRUCTION,
     SYSTEM_PROMPT,
@@ -647,6 +657,55 @@ class InvestigationWorkflow:
         )
         return analysis, summary
 
+    async def _localize(
+        self, ctx: RunContext, node: str, analysis: dict[str, Any], remediation: dict[str, Any] | None
+    ) -> list[dict[str, dict[str, str]]]:
+        """Add ``translations`` to the analysis and the plan (in place) for every configured language, and return
+        the translated reasoning / impact of each proposed action. A failed or unfaithful translation is recorded
+        and skipped: the dashboard then shows the English original."""
+        per_action: list[dict[str, dict[str, str]]] = [{} for _ in (remediation or {}).get("actions", [])]
+        languages = self.settings.output_language_list
+        if not languages:
+            return per_action
+        started = time.perf_counter()
+        source = source_text(analysis, remediation)
+        translated: list[str] = []
+        skipped: dict[str, str] = {}
+        for language in languages:
+            system, user = localize_prompt(source, language)
+            try:
+                text = await self._structured(
+                    ctx,
+                    node,
+                    [ChatMessage("system", system), ChatMessage("user", user)],
+                    LocalizedText,
+                    ReasoningContext("localize", {"text": source.model_dump(), "language": language}),
+                )
+            except Exception as exc:  # optional step: any provider failure leaves the English original
+                skipped[language] = f"{type(exc).__name__}: {exc}"[:300]
+                continue
+            issues = problems(source, text)
+            if issues:
+                skipped[language] = "; ".join(issues)[:300]
+                continue
+            analysis.setdefault("translations", {})[language] = analysis_translation(text)
+            if remediation is not None:
+                remediation.setdefault("translations", {})[language] = plan_translation(text)
+            for index, texts in enumerate(per_action):
+                texts[language] = approval_translation(text, index, language)
+            translated.append(language)
+        await ctx.recorder.step(
+            node,
+            "node",
+            "localize",
+            status="completed" if translated or not skipped else "failed",
+            started=started,
+            input={"languages": languages},
+            output={"translated": translated, "skipped": skipped},
+            error="; ".join(f"{k}: {v}" for k, v in skipped.items())[:1000] or None,
+        )
+        return per_action
+
     async def _transition(
         self, ctx: RunContext, node: str, incident_id: str, target: str, comment: str
     ) -> dict[str, Any] | None:
@@ -679,7 +738,9 @@ class InvestigationWorkflow:
         ctx = runtime.context
         started = time.perf_counter()
         analysis, summary = self._final_analysis(state)
-        remediation = state.get("remediation")
+        raw_plan = state.get("remediation")
+        remediation = dict(raw_plan) if raw_plan else None
+        await self._localize(ctx, "finalize", analysis, remediation)
         await self.incidents.attach_analysis(state["incident"]["id"], analysis, remediation, summary)
         actions = (remediation or {}).get("actions", [])
         await self.incidents.set_status(
@@ -704,7 +765,8 @@ class InvestigationWorkflow:
         started = time.perf_counter()
         incident_id = state["incident"]["id"]
         analysis, summary = self._final_analysis(state)
-        remediation = state["remediation"] or {}
+        remediation = dict(state["remediation"] or {})
+        translations = await self._localize(ctx, "request_approval", analysis, remediation)
         await self.incidents.attach_analysis(incident_id, analysis, remediation, summary)
         actions = remediation.get("actions", [])
         await self.incidents.set_status(
@@ -715,17 +777,19 @@ class InvestigationWorkflow:
         ][:10]
         approvals: list[dict[str, Any]] = []
         failures: list[str] = []
-        for action in actions:
+        for index, action in enumerate(actions):
             request = {
                 "incident": incident_id,
                 "action": action["action"],
                 "parameters": action["parameters"],
-                "reasoning": f"{action['rationale']} (root cause: {analysis.get('summary', '')})"[:4000],
+                "reasoning": approval_reasoning(action["rationale"], str(analysis.get("summary", ""))),
                 "expected_impact": action["expected_impact"],
                 "risk_level": action.get("risk_level", "medium"),
                 "evidence": evidence,
                 "agent_run_id": state["run_id"],
             }
+            if translations[index]:
+                request["translations"] = translations[index]
             if self.settings.approval_ttl_seconds:
                 request["ttl_seconds"] = self.settings.approval_ttl_seconds
             try:

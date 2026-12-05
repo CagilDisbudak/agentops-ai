@@ -4,7 +4,7 @@ import { type FormEvent, Fragment, useState } from "react";
 import { audit, type AuditQuery, keys } from "@/api/endpoints";
 import type { AuditEntry } from "@/api/types";
 import { useAuth } from "@/auth/AuthContext";
-import { Badge, Button, Card, EmptyState, Input, PageHeader, Pagination, QueryView, Select, Skeleton, Table, Td, Th } from "@/components/ui";
+import { Button, Card, EmptyState, Input, PageHeader, Pagination, QueryView, Select, Skeleton, StatusText, Table, Td, Th } from "@/components/ui";
 import { formatDateTime } from "@/lib/format";
 import { P } from "@/lib/permissions";
 import { useT } from "@/i18n";
@@ -20,7 +20,7 @@ function Row({ entry }: { entry: AuditEntry }) {
         <Td className="font-mono text-xs">{entry.action}</Td>
         <Td className="text-xs">{entry.actor_name ?? entry.actor_id ?? "system"} <span className="text-muted">({entry.actor_type})</span></Td>
         <Td className="text-xs text-muted">{entry.resource_type ? `${entry.resource_type} ${entry.resource_id ?? ""}` : "–"}</Td>
-        <Td><Badge tone={entry.outcome === "success" ? "ok" : entry.outcome === "denied" ? "warn" : "bad"}>{entry.outcome}</Badge></Td>
+        <Td><StatusText tone={entry.outcome === "success" ? "ok" : entry.outcome === "denied" ? "warn" : "bad"}>{entry.outcome}</StatusText></Td>
         <Td className="text-xs text-muted">{entry.source_service}</Td>
       </tr>
       {open && (

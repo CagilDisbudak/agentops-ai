@@ -143,6 +143,7 @@ erDiagram
         jsonb parameters
         text reasoning
         text expected_impact
+        jsonb translations "{lang: {reasoning, expected_impact}}"
         text risk_level
         jsonb evidence
         text status "pending|approved|rejected|expired|executing|executed|failed"

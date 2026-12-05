@@ -137,6 +137,8 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_LOG_DIRS: /var/lib/kafka/data
+      # The image defaults to a 1 GiB heap, which with JVM overhead does not fit the 1 GiB limit (SIGKILL, exit 137).
+      KAFKA_HEAP_OPTS: "-Xmx512m -Xms512m"
     volumes:
       - kafka-data:/var/lib/kafka/data
     ports:
@@ -383,6 +385,7 @@ services:
       VERIFY_TIMEOUT_SECONDS: ${AGENT_VERIFY_TIMEOUT_SECONDS:-180}
       MAX_ITERATIONS: ${AGENT_MAX_ITERATIONS:-3}
       CONFIDENCE_THRESHOLD: ${AGENT_CONFIDENCE_THRESHOLD:-0.6}
+      OUTPUT_LANGUAGES: ${AGENT_OUTPUT_LANGUAGES-tr}
       RUN_TIMEOUT_SECONDS: ${AGENT_RUN_TIMEOUT_SECONDS:-300}
       REMEDIATION_ALLOWLIST: user-service,order-service,payment-service,inventory-service
     depends_on:

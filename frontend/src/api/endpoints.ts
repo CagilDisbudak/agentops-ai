@@ -163,7 +163,7 @@ export const knowledge = {
     api.post<KnowledgeDocument[]>(`${V1}/knowledge/github`, { repo, path_prefix }),
   search: (query: string, filters: { source_types?: string[]; services?: string[] }, top_k = 5) =>
     api.post<SearchHit[]>(`${V1}/knowledge/search`, { query, top_k, filters }),
-  ask: (question: string) => api.post<AskResponse>(`${V1}/knowledge/ask`, { question }),
+  ask: (question: string, language: string) => api.post<AskResponse>(`${V1}/knowledge/ask`, { question, language }),
 };
 
 export const mcp = {

@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from agentops.agent.localize import LocalizedText
 from agentops.agent.schemas import (
     ActionName,
     EvidenceRef,
@@ -117,6 +118,140 @@ TEMPLATES: dict[str, dict[str, Any]] = {
         "steps": ["Investigate {service} health and logs."],
     },
 }
+
+
+#: Turkish wording of TEMPLATES, same keys and order. Used by the deterministic translation step (``localize``).
+TEMPLATES_TR: dict[str, dict[str, Any]] = {
+    "crash": {
+        "title": "{service} süreci çöktü",
+        "description": "{service} erişilemiyor ve son logları ölümcül bir hata gösteriyor; süreç sonlandı ve artık "
+        "istekleri karşılamıyor.",
+        "alternatives": [
+            (
+                "Konteyner orkestratör tarafından durduruldu ya da sonlandırıldı",
+                "Süreç kendi kendine çökmek yerine dışarıdan durdurulmuş olabilir (ör. bellek yetersizliği nedeniyle).",
+            )
+        ],
+        "steps": [
+            "{service} servisini yeniden başlatın ve hazırlık kontrolünün 200 döndüğünü doğrulayın.",
+            "Tekrar tekrar yeniden başlatmadan önce sonlanmadan hemen önceki ölümcül hatayı inceleyin.",
+        ],
+    },
+    "database": {
+        "title": "{service} veritabanına bağlanamıyor",
+        "description": "{service} art arda veritabanı bağlantı hataları kaydediyor ve hazırlık kontrolü veritabanını "
+        "hatalı gösteriyor; veritabanı gerektiren istekler başarısız oluyor.",
+        "alternatives": [
+            (
+                "Veritabanı sunucusu kesintisi",
+                "PostgreSQL sunucusunun kendisi çökmüş olabilir; bu durumda onu kullanan bütün servisler etkilenir.",
+            ),
+            ("Bağlantı havuzu tükendi", "Bağlantılar sızdırılıyor olabilir; bu yüzden havuz yeni bağlantı açamıyor."),
+        ],
+        "steps": [
+            "Aynı veritabanını kullanan diğer servislerin sağlıklı olup olmadığını kontrol edin.",
+            "Veritabanı sağlıklıysa bağlantı havuzunu yeniden kurmak için {service} servisini yeniden başlatın.",
+            "Düzeltmeden sonra hazırlık kontrolünü ve 5xx oranını doğrulayın.",
+        ],
+    },
+    "consumer_lag": {
+        "title": "{service} Kafka tüketicisi takıldı",
+        "description": "{service} tüketici grubu geride kalıyor ama servis başka açılardan sağlıklı; bu, tüketicinin "
+        "mesaj çekmeyi bıraktığını gösteriyor.",
+        "alternatives": [
+            (
+                "İşleme hızı mesaj üretim hızının altında",
+                "Her mesajın işlenmesi mesajların gelme hızından uzun sürdüğünde de gecikme büyüyebilir.",
+            )
+        ],
+        "steps": [
+            "Gecikmenin trafikle doğrusal olarak arttığını doğrulayın.",
+            "Tüketimi sürdürmek için {service} servisini yeniden başlatın.",
+        ],
+    },
+    "cpu": {
+        "title": "{service} için CPU doygunluğu",
+        "description": "{service} CPU bütçesinin üzerinde kaynak kullanıyor; gecikme ve hatalar CPU yetersizliğinden "
+        "kaynaklanıyor.",
+        "alternatives": [("Trafik artışı", "İsteklerdeki ani bir artış, bir hata olmadan da CPU'yu doyurabilir.")],
+        "steps": [
+            "İstek oranını CPU kullanımıyla karşılaştırın.",
+            "Kontrolden çıkmış bir görevden şüpheleniliyorsa {service} servisini yeniden başlatın.",
+        ],
+    },
+    "application_error": {
+        "title": "{service} içinde uygulama hatası",
+        "description": "{service} istekleri işlerken aynı yakalanmamış istisnayı tekrar tekrar fırlatıyor.",
+        "alternatives": [("Bir istemciden gelen hatalı girdi", "Belirli bir istek kalıbı hatayı tetikliyor olabilir.")],
+        "steps": [
+            "İstisnaları türüne ve istek yoluna göre gruplayın.",
+            "Yığın izleriyle bir takip kaydı (issue) açın.",
+        ],
+    },
+    "latency": {
+        "title": "{service} için gecikme artışı",
+        "description": "{service} p95 gecikme hedefinden daha yavaş yanıt veriyor.",
+        "alternatives": [("Yavaş bağımlılık", "Aşağı akıştaki bir bağımlılık yavaş olabilir.")],
+        "steps": [
+            "Bağımlılıkların gecikmesini kontrol edin.",
+            "Kaynak baskısı bunu açıklamıyorsa {service} servisini yeniden başlatın.",
+        ],
+    },
+    "dependency": {
+        "title": "{service} kaynaklı yayılan arıza",
+        "description": "Çağıran servisler {service} servisine yapılan isteklerin başarısız olduğunu bildiriyor; arıza "
+        "büyük olasılıkla orada başlıyor.",
+        "alternatives": [("Servisler arasında ağ sorunu", "Bağlantı sorunları başarısız çağrıları açıklayabilir.")],
+        "steps": ["{service} servisinin sağlığını ve loglarını inceleyin."],
+    },
+}
+
+#: Fixed sentences outside TEMPLATES, as (English, Turkish). ``{desc}``, ``{title}`` are translated recursively.
+PHRASES_TR: list[tuple[str, str]] = [
+    ("{desc} Callers affected: {callers}.", "{desc} Etkilenen çağıran servisler: {callers}."),
+    (
+        "{title}; a restart clears the failed in-process state (connection pool, stalled consumer, runaway task) "
+        "as described in the runbook.",
+        "{title}; runbook'ta anlatıldığı gibi yeniden başlatma, süreç içindeki bozulmuş durumu (bağlantı havuzu, "
+        "takılmış tüketici, kontrolden çıkmış görev) temizler.",
+    ),
+    (
+        "{service} is unavailable for a few seconds while it restarts; in-flight requests fail and callers retry.",
+        "{service} yeniden başlarken birkaç saniye erişilemez; o sırada işlenen istekler başarısız olur ve çağıranlar "
+        "yeniden dener.",
+    ),
+    (
+        "Restart {service} after approval and verify recovery.",
+        "Onaydan sonra {service} servisini yeniden başlatın ve toparlandığını doğrulayın.",
+    ),
+    ("No automated action is recommended; investigate manually.", "Otomatik bir eylem önerilmiyor; elle inceleyin."),
+    (
+        "A restart is not destructive; if the service fails to come back, escalate to its owner.",
+        "Yeniden başlatma yıkıcı değildir; servis geri gelmezse sahibine iletin.",
+    ),
+    ("{service} readiness returns 200", "{service} hazırlık kontrolü 200 döndürür"),
+    ("5xx rate returns below 1 %", "5xx oranı %1'in altına iner"),
+    ("No new error logs for five minutes", "Beş dakika boyunca yeni hata logu yok"),
+    (
+        "Track the defect so it is fixed in code, not only mitigated.",
+        "Hatanın yalnızca hafifletilmeyip kodda düzeltilmesi için takibe alın.",
+    ),
+    ("No runtime impact.", "Çalışan sisteme etkisi yok."),
+    (
+        "The evidence does not identify a root cause for '{quoted}'.",
+        "Kanıtlar '{quoted}' için bir kök neden belirlemiyor.",
+    ),
+    ("Insufficient evidence", "Yetersiz kanıt"),
+    (
+        "No collected log, status or metric explains the symptoms.",
+        "Toplanan hiçbir log, durum ya da metrik belirtileri açıklamıyor.",
+    ),
+    ("Detection signal", "Tespit sinyali"),
+    ("Supporting evidence", "Destekleyici kanıt"),
+    ("Detection evidence ({kind})", "Tespit kanıtı ({kind})"),
+    ("Collect more logs around the detection time.", "Tespit zamanı civarında daha fazla log toplayın."),
+    ("Escalate to the service owner.", "Servis sahibine iletin."),
+]
 
 
 def _findings(evidence: list[dict[str, Any]]) -> list[Finding]:
@@ -329,7 +464,70 @@ def remediation(
     )
 
 
+# -- deterministic translation ----------------------------------------------------------------------------
+def _phrase_pattern(template: str) -> re.Pattern[str]:
+    parts = re.split(r"(\{\w+\})", template)
+    regex = ""
+    for part in parts:
+        if re.fullmatch(r"\{\w+\}", part):
+            name = part[1:-1]
+            regex += f"(?P<{name}>[a-z0-9-]+)" if name == "service" else f"(?P<{name}>.+?)"
+        else:
+            regex += re.escape(part)
+    return re.compile(regex)
+
+
+def _phrase_table() -> list[tuple[re.Pattern[str], str]]:
+    pairs = list(PHRASES_TR)
+    for category, english in TEMPLATES.items():
+        turkish = TEMPLATES_TR[category]
+        pairs += [(english["title"], turkish["title"]), (english["description"], turkish["description"])]
+        for (en_title, en_text), (tr_title, tr_text) in zip(
+            english["alternatives"], turkish["alternatives"], strict=True
+        ):
+            pairs += [(en_title, tr_title), (en_text, tr_text)]
+        pairs += list(zip(english["steps"], turkish["steps"], strict=True))
+    return [(_phrase_pattern(en), tr) for en, tr in pairs]
+
+
+_PHRASES_TR = _phrase_table()
+#: Placeholders whose captured text is itself a sentence from the tables (translated recursively).
+_NESTED = {"desc", "title"}
+
+
+def translate_tr(text: str) -> str:
+    """Turkish for a sentence the deterministic reasoners wrote; anything else (quoted evidence) is unchanged."""
+    for pattern, target in _PHRASES_TR:
+        match = pattern.fullmatch(text)
+        if match:
+            values = {k: translate_tr(v) if k in _NESTED else v for k, v in match.groupdict().items()}
+            return target.format(**values)
+    return text
+
+
+def localize(
+    context: ReasoningContext, _: list[ChatMessage], __: type | None, ___: list[ToolSpec] | None
+) -> LocalizedText:
+    """Translate the analysis text sentence by sentence. Only Turkish is known; other languages are returned as is,
+    which the workflow then stores like any other translation the provider produced."""
+    text = LocalizedText.model_validate(context.data["text"])
+    if context.data.get("language") != "tr":
+        return text
+
+    def walk(value: Any) -> Any:
+        if isinstance(value, str):
+            return translate_tr(value)
+        if isinstance(value, list):
+            return [walk(v) for v in value]
+        if isinstance(value, dict):
+            return {k: walk(v) for k, v in value.items()}
+        return value
+
+    return LocalizedText.model_validate(walk(text.model_dump()))
+
+
 def register(provider: Any) -> None:
     provider.register("investigation_step", investigation_step)
     provider.register("root_cause", root_cause)
     provider.register("remediation", remediation)
+    provider.register("localize", localize)

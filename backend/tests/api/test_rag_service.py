@@ -224,6 +224,14 @@ class TestSeedAndRetrieval:
             )
         ).json()
         assert answer["insufficient_context"] and answer["citations"] == [] and answer["tokens"] == 0
+        assert answer["answer"] == "The knowledge base has no relevant sources for this question."
+
+    async def test_answers_follow_the_requested_language(self, env: Env, viewer: dict[str, str]) -> None:
+        question = {"question": "What is the payment gateway failover procedure?", "language": "tr"}
+        answer = (await env.client.post("/api/v1/knowledge/ask", headers=viewer, json=question)).json()
+        assert answer["answer"] == "Bilgi bankasında bu soru için ilgili bir kaynak yok."
+        unsupported = {**question, "language": "xx"}
+        assert (await env.client.post("/api/v1/knowledge/ask", headers=viewer, json=unsupported)).status_code == 422
 
 
 class TestDocumentLifecycle:

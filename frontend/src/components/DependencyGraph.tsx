@@ -3,10 +3,10 @@ import { useT } from "@/i18n";
 import { SERVICE_STATUS_KEYS } from "@/lib/narrative";
 
 const STATUS_COLOR: Record<ServiceStatus, string> = {
-  healthy: "#34d399",
-  degraded: "#fbbf24",
-  down: "#f87171",
-  unknown: "#5b6b86",
+  healthy: "var(--color-ok)",
+  degraded: "var(--color-warn)",
+  down: "var(--color-bad)",
+  unknown: "var(--color-muted)",
 };
 
 /** Layer = longest dependency chain below the node, so callers sit left of what they call. */
@@ -75,10 +75,9 @@ export function DependencyGraph({ topology, onSelect, selected }: {
               key={`${e.source}-${e.target}`}
               d={`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2 - 2},${y2}`}
               fill="none"
-              stroke="var(--color-accent-strong)"
-              strokeOpacity={0.45}
-              strokeWidth={1.4}
-              className="flow-line"
+              stroke="var(--color-muted)"
+              strokeOpacity={0.5}
+              strokeWidth={1.2}
               markerEnd="url(#arrow)"
             />
           );
@@ -99,13 +98,12 @@ export function DependencyGraph({ topology, onSelect, selected }: {
               <rect
                 width={W}
                 height={H}
-                rx={10}
+                rx={6}
                 fill="var(--color-surface-1)"
-                stroke={selected === id ? "var(--color-accent)" : "var(--color-border)"}
-                strokeWidth={selected === id ? 2 : 1}
+                stroke={selected === id ? "var(--color-fg)" : "var(--color-border)"}
+                strokeWidth={selected === id ? 1.5 : 1}
               />
-              <circle cx={16} cy={H / 2} r={9} fill={STATUS_COLOR[status]} opacity={0.18} />
-              <circle cx={16} cy={H / 2} r={5} fill={STATUS_COLOR[status]} />
+              <circle cx={16} cy={H / 2} r={4} fill={STATUS_COLOR[status]} />
               <text x={30} y={H / 2 - 4} fill="var(--color-fg)" fontSize={12} fontWeight={600}>
                 {(node?.label ?? id).slice(0, 20)}
               </text>

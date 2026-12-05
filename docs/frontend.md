@@ -39,8 +39,11 @@ frontend/
 - **Languages:** English and Turkish (`src/i18n/en.ts`, `src/i18n/tr.ts`). Keys are typed: the Turkish catalog is a
   `Record<MessageKey, string>`, so a missing translation fails the type check. The language comes from
   `localStorage["agentops.lang"]`, else the browser language; the header and the sign-in page have a switch. Dates,
-  numbers and durations follow the language (`lib/format.ts`). Text written by the platform's AI (analysis, reasoning)
-  comes from the backend and is shown as written.
+  numbers and durations follow the language (`lib/format.ts`). The AI's text (analysis, proposed fix, approval reasoning)
+  is translated by the agent after each investigation and stored next to the English original; `lib/localize.ts`
+  overlays the user's language when a translation exists (only text, never IDs, confidence or actions) and the
+  incident page labels it "Automatic translation" with a switch to the original. Incident titles and rule names come
+  from fixed detection templates and are translated in the dashboard (`incidentTitle`, `ruleName`).
 - **Themes:** light (default) and dark, switched with `data-theme` on `<html>` and stored in
   `localStorage["agentops.theme"]`. All colours are CSS variables in `index.css`; charts and the dependency graph use
   the same variables.
@@ -53,13 +56,24 @@ frontend/
 
 ## Visual system
 
-- Brand gradient (indigo → cyan) on primary actions, the logo and "AI" surfaces (`.bg-brand`, `.text-gradient`,
-  `.border-gradient` in `index.css`); soft background glows, a translucent header and sidebar (`.glass`), layered card
-  shadows and a hover lift on clickable cards (`.lift`).
-- Building blocks in `components/ui`: `StatusOrb` (pulsing status light), `RadialGauge`, `Sparkline`,
-  `AnimatedNumber` (count-up), `IconTile`, a shimmering `Skeleton` and a `Stepper` that highlights the current stage.
+A quiet operations tool rather than a landing page: the interface should read like a well-made internal tool.
+
+- **Colour:** neutral greys (`surface-0` page and sidebar, `surface-1` panels, `surface-2` hover/selected, `border`).
+  One dark primary colour for actions (white in the dark theme), blue only for links and focus, and red / amber /
+  green only for status. No gradients, glass, glows or decorative shadows; dialogs and menus get a single shadow.
+- **Shape and type:** 1px borders, 6–8px radii, the system font at a 14px base, 20px page titles, 13px for dense
+  text. Page descriptions are one short sentence.
+- **Status:** a coloured dot and a plain label (`StatusText`, used by all `*StatusBadge` helpers); `Badge` is a small
+  neutral tag. Lists are tables or bordered rows rather than card grids.
+- **Building blocks** in `components/ui`: `Button`, `Card`/`CardHeader`, `PageHeader`, `HeaderLink`, `Callout` (one
+  line with a coloured edge), `Stepper` (numbered steps on a thin line), `Meter` (0–1 bar, e.g. AI confidence),
+  `Section`, `Collapsible`, `Tabs`, `Table`, `Dialog` (native modal `<dialog>`), `InfoTip`, form fields and
+  loading / empty / error states.
+- **Overview page:** a one-line status, four headline numbers, open incidents and services side by side, recent
+  activity, and charts in a collapsed *Metrics* section. When a fix waits for approval the incident page leads with
+  the approval card itself, without a second status line or a duplicate "proposed fix" card.
 - `components/CommandPalette.tsx`: ⌘K / Ctrl+K quick search over pages and incidents, fully keyboard driven.
-- Motion is CSS only (no animation library) and is switched off under `prefers-reduced-motion`.
+- Motion is limited to spinners for work in progress and is switched off under `prefers-reduced-motion`.
 
 ## Conventions
 

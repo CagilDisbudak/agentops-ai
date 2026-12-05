@@ -20,6 +20,7 @@ import {
   QueryView,
   Select,
   Skeleton,
+  StatusText,
   Table,
   Tabs,
   Td,
@@ -27,7 +28,7 @@ import {
   Toggle,
 } from "@/components/ui";
 import { formatDateTime, humanize, timeAgo } from "@/lib/format";
-import { SEVERITY_KEYS } from "@/lib/narrative";
+import { ruleName, SEVERITY_KEYS } from "@/lib/narrative";
 import { P } from "@/lib/permissions";
 import { useT } from "@/i18n";
 
@@ -220,7 +221,7 @@ function AiSettings() {
               {s.error && <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-xs text-warn">{s.error}</p>}
               <KeyValue
                 items={[
-                  [t("ai.provider"), <Badge key="p" tone={s.provider === "mock" ? "neutral" : "accent"}>{s.provider}</Badge>],
+                  [t("ai.provider"), <Badge key="p">{s.provider}</Badge>],
                   [
                     t("ai.configuredBy"),
                     s.source === "dashboard" ? (
@@ -274,15 +275,15 @@ function RuleRow({ rule, editable }: { rule: DetectionRule; editable: boolean })
     <Card className="p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[15px] font-medium">{rule.name}</p>
+          <p className="text-sm font-medium">{ruleName(rule.id, t)}</p>
           <p className="text-sm text-muted">{rule.description}</p>
           <p className="mt-1 font-mono text-[11px] text-muted">{rule.id} · {rule.kind}</p>
         </div>
         <div className="flex items-center gap-3">
-          <Select aria-label={t("rules.severityLabel", { name: rule.name })} className="h-8 w-32 text-sm" disabled={!editable} value={rule.severity} onChange={(e) => update.mutate({ severity: e.target.value as Severity })}>
+          <Select aria-label={t("rules.severityLabel", { name: ruleName(rule.id, t) })} className="w-32" disabled={!editable} value={rule.severity} onChange={(e) => update.mutate({ severity: e.target.value as Severity })}>
             {SEVERITIES.map((s) => <option key={s} value={s}>{t(SEVERITY_KEYS[s])}</option>)}
           </Select>
-          <Toggle label={t("rules.enabledLabel", { name: rule.name })} checked={rule.enabled} disabled={!editable || update.isPending} onChange={(enabled) => update.mutate({ enabled })} />
+          <Toggle label={t("rules.enabledLabel", { name: ruleName(rule.id, t) })} checked={rule.enabled} disabled={!editable || update.isPending} onChange={(enabled) => update.mutate({ enabled })} />
         </div>
       </div>
       <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -444,7 +445,7 @@ function ChannelCard({ channel }: { channel: Channel }) {
     <Card className="p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="flex items-center gap-2 text-sm font-medium">{channel.name} <Badge tone="accent">{channel.kind}</Badge></p>
+          <p className="flex items-center gap-2 text-sm font-medium">{channel.name} <Badge>{channel.kind}</Badge></p>
           <p className="mt-1 font-mono text-[11px] text-muted">{JSON.stringify(channel.config)}</p>
           <p className="mt-1 text-[11px] text-muted">
             {channel.events.length ? channel.events.join(", ") : t("channels.allEvents")} · {t("channels.from", { severity: t(SEVERITY_KEYS[channel.min_severity]) })} · {channel.created_by}
@@ -479,7 +480,7 @@ function ChannelCard({ channel }: { channel: Channel }) {
                     {rows.map((d) => (
                       <tr key={d.id}>
                         <Td className="text-xs text-muted">{timeAgo(d.created_at)}</Td>
-                        <Td><Badge tone={d.status === "delivered" ? "ok" : d.status === "failed" ? "bad" : "warn"}>{d.status}</Badge></Td>
+                        <Td><StatusText tone={d.status === "delivered" ? "ok" : d.status === "failed" ? "bad" : "warn"}>{d.status}</StatusText></Td>
                         <Td className="text-xs">{d.attempts}</Td>
                         <Td className="text-xs text-muted">{d.last_error ?? "–"}</Td>
                       </tr>

@@ -125,6 +125,8 @@ class ApprovalRequest(Base):
     expected_impact: Mapped[str] = mapped_column(Text)
     risk_level: Mapped[str] = mapped_column(String(10))
     evidence: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list)
+    #: ``{language: {"reasoning": ..., "expected_impact": ...}}`` written by the agent; English stays canonical.
+    translations: Mapped[dict[str, dict[str, str]]] = mapped_column(JSONType, default=dict, server_default="{}")
     status: Mapped[str] = mapped_column(String(20))
     requested_by: Mapped[str] = mapped_column(String(320))
     requested_at: Mapped[datetime] = mapped_column(default=utcnow)

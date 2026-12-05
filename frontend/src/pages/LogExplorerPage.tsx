@@ -114,7 +114,7 @@ export default function LogExplorerPage() {
         title={t("logs.title")}
         description={t("logs.description")}
         actions={
-          <Button variant={live ? "success" : "secondary"} icon={live ? <Pause className="size-4" /> : <Play className="size-4" />} onClick={() => setLive((v) => !v)}>
+          <Button icon={live ? <Pause /> : <Play />} onClick={() => setLive((v) => !v)}>
             {live ? t("logs.live.on") : t("logs.live.off")}
           </Button>
         }

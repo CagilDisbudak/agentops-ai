@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import {
   Area,
   AreaChart,
@@ -12,55 +11,21 @@ import {
   YAxis,
 } from "recharts";
 
-import { Card, Skeleton } from "@/components/ui";
-import { cn } from "@/lib/cn";
 import { formatTime } from "@/lib/format";
 
-const axis = { stroke: "#7c879b", fontSize: 12, tickLine: false, axisLine: false } as const;
+const axis = { stroke: "var(--color-muted)", fontSize: 11, tickLine: false, axisLine: false } as const;
 const tooltip = {
   contentStyle: {
     background: "var(--color-surface-1)",
     border: "1px solid var(--color-border)",
-    borderRadius: 10,
+    borderRadius: 6,
     fontSize: 12,
     color: "var(--color-fg)",
   },
   labelStyle: { color: "var(--color-muted)" },
 } as const;
-export const palette = ["#0ea5e9", "#8b5cf6", "#10b981", "#f59e0b", "#ef4444", "#ec4899", "#3b82f6"];
-
-export function KpiCard({ label, value, hint, tone, icon, loading }: {
-  label: ReactNode;
-  value: ReactNode;
-  hint?: ReactNode;
-  tone?: "ok" | "warn" | "bad";
-  icon?: ReactNode;
-  loading?: boolean;
-}) {
-  return (
-    <Card className="p-5">
-      <div className="flex items-center justify-between text-sm text-muted">
-        <span className="flex items-center gap-1">{label}</span>
-        {icon}
-      </div>
-      {loading ? (
-        <Skeleton className="mt-3 h-7 w-20" />
-      ) : (
-        <div
-          className={cn(
-            "mt-2 text-3xl font-semibold tabular-nums",
-            tone === "ok" && "text-ok",
-            tone === "warn" && "text-warn",
-            tone === "bad" && "text-bad",
-          )}
-        >
-          {value}
-        </div>
-      )}
-      {hint && <div className="mt-1 text-xs text-muted">{hint}</div>}
-    </Card>
-  );
-}
+// Categorical colours for series: distinguishable, muted, readable on light and dark surfaces.
+export const palette = ["#3b82f6", "#d97706", "#0d9488", "#a855f7", "#e11d48", "#65a30d", "#71717a"];
 
 export interface Series {
   key: string;
@@ -90,7 +55,7 @@ export function TimeSeriesChart({ series, height = 220, format = (v: number) => 
         <defs>
           {series.map((s, i) => (
             <linearGradient key={s.key} id={`g-${s.key}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={palette[i % palette.length]} stopOpacity={0.35} />
+              <stop offset="0%" stopColor={palette[i % palette.length]} stopOpacity={0.12} />
               <stop offset="100%" stopColor={palette[i % palette.length]} stopOpacity={0} />
             </linearGradient>
           ))}
@@ -108,7 +73,7 @@ export function TimeSeriesChart({ series, height = 220, format = (v: number) => 
             name={s.label}
             stroke={palette[i % palette.length]}
             fill={`url(#g-${s.key})`}
-            strokeWidth={1.8}
+            strokeWidth={1.5}
             dot={false}
             isAnimationActive={false}
           />
@@ -131,7 +96,7 @@ export function StackedBars({ data, keys, xKey, height = 220 }: {
         <CartesianGrid stroke="var(--color-border)" vertical={false} />
         <XAxis dataKey={xKey} {...axis} minTickGap={24} />
         <YAxis {...axis} width={56} />
-        <Tooltip {...tooltip} cursor={{ fill: "#131c2e" }} />
+        <Tooltip {...tooltip} cursor={{ fill: "var(--color-surface-2)" }} />
         <Legend wrapperStyle={{ fontSize: 11 }} />
         {keys.map((k, i) => (
           <Bar key={k.key} dataKey={k.key} name={k.label} stackId="s" fill={k.color ?? palette[i % palette.length]} isAnimationActive={false} />

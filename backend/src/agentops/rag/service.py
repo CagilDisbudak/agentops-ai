@@ -18,12 +18,23 @@ from agentops.common.github import safe_path, validate_ref, validate_repo
 from agentops.common.logging import get_logger
 from agentops.llm.base import ChatMessage, LLMProvider, ReasoningContext, TokenUsage
 from agentops.llm.guard import SYSTEM_GUARDRAILS, wrap_untrusted
+from agentops.llm.languages import write_in
 from agentops.rag.config import RagSettings
 from agentops.rag.models import Document, DocumentBlob
 from agentops.rag.processing import Embedder, SourceType, chunk, content_hash, extract
 from agentops.rag.store import Hit, SearchFilters, VectorStore
 
 logger = get_logger(__name__)
+
+#: Fixed answers in each dashboard language (anything the model writes follows ``write_in``).
+NO_SOURCES: dict[str, str] = {
+    "en": "The knowledge base has no relevant sources for this question.",
+    "tr": "Bilgi bankasında bu soru için ilgili bir kaynak yok.",
+}
+NOT_ANSWERED: dict[str, str] = {
+    "en": "The available sources do not answer this question.",
+    "tr": "Mevcut kaynaklar bu soruyu yanıtlamıyor.",
+}
 
 
 @dataclass(frozen=True)
@@ -273,7 +284,9 @@ class KnowledgeService:
                 break
         return hits
 
-    async def ask(self, question: str, filters: SearchFilters, *, top_k: int | None = None) -> AskResult:
+    async def ask(
+        self, question: str, filters: SearchFilters, *, top_k: int | None = None, language: str = "en"
+    ) -> AskResult:
         hits = await self.search(question, filters, top_k=top_k)
         citations = [
             Citation(
@@ -288,7 +301,7 @@ class KnowledgeService:
             for i, h in enumerate(hits)
         ]
         if not hits:
-            return AskResult("The knowledge base has no relevant sources for this question.", [], True, TokenUsage())
+            return AskResult(NO_SOURCES.get(language, NO_SOURCES["en"]), [], True, TokenUsage())
         blocks = []
         for i, hit in enumerate(hits, start=1):
             block, _ = wrap_untrusted(
@@ -299,7 +312,10 @@ class KnowledgeService:
             ChatMessage(
                 "system",
                 "You answer operational questions using only the numbered sources. "
-                "Cite sources as [n]. If they do not contain the answer, say so.\n\n" + SYSTEM_GUARDRAILS,
+                "Cite sources as [n]. If they do not contain the answer, say so. "
+                + write_in(language)
+                + "\n\n"
+                + SYSTEM_GUARDRAILS,
             ),
             ChatMessage("user", f"Question: {question}\n\nSources:\n" + "\n\n".join(blocks)),
         ]
@@ -307,6 +323,7 @@ class KnowledgeService:
             "rag_answer",
             {
                 "question": question,
+                "language": language,
                 "sources": [
                     {"index": c.index, "title": h.title, "section": h.section, "text": h.text}
                     for c, h in zip(citations, hits, strict=True)

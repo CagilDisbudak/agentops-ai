@@ -144,6 +144,7 @@ class ApprovalService:
         evidence: list[dict[str, Any]],
         agent_run_id: uuid.UUID | None = None,
         ttl_seconds: int | None = None,
+        translations: dict[str, dict[str, str]] | None = None,
     ) -> ApprovalRequest:
         if action not in APPROVAL_REQUIRED_ACTIONS:
             raise DomainValidationError(f"Action {action!r} does not take approvals")
@@ -166,6 +167,7 @@ class ApprovalService:
             expected_impact=expected_impact,
             risk_level=risk_level.value,
             evidence=evidence,
+            translations=translations or {},
             status=ApprovalStatus.PENDING.value,
             requested_by=actor.display_name,
             requested_at=now,

@@ -1,57 +1,39 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Activity,
-  AlertTriangle,
-  BellRing,
-  Bot,
-  CheckCircle2,
-  ChevronRight,
-  Eye,
-  Hand,
-  type LucideIcon,
-  ShieldCheck,
-  Siren,
-  Sparkles,
-  Wrench,
-  X,
-} from "lucide-react";
-import { useState } from "react";
+import { AlertTriangle, CheckCircle2, Hand, type LucideIcon, Loader2, Siren, TriangleAlert } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 
 import { agent, approvals, incidents, keys, logs, notifications as notificationsApi, services } from "@/api/endpoints";
 import type { Incident, Notification, Service } from "@/api/types";
-import { useAuth } from "@/auth/AuthContext";
-import { KpiCard, StackedBars, TimeSeriesChart } from "@/components/charts";
+import { StackedBars, TimeSeriesChart } from "@/components/charts";
 import { DependencyGraph } from "@/components/DependencyGraph";
+import { IncidentStatusBadge, SeverityBadge, serviceTone } from "@/components/badges";
 import {
-  Badge,
   Button,
+  Callout,
+  type CalloutTone,
   Card,
   CardHeader,
-  type CalloutTone,
   Collapsible,
+  Dot,
   EmptyState,
   ErrorState,
-  IconTile,
+  HeaderLink,
   InfoTip,
   QueryView,
-  RadialGauge,
   Skeleton,
-  Sparkline,
-  StatusOrb,
-  Stepper,
+  Table,
+  Td,
+  Th,
 } from "@/components/ui";
-import { serviceTone } from "@/components/badges";
 import { useChannel, useLiveInvalidate } from "@/hooks/useLive";
 import { type Translate, useT } from "@/i18n";
+import { humanizeActions, incidentTitle } from "@/lib/narrative";
 import { cn } from "@/lib/cn";
 import { formatCompact, formatDuration, formatNumber, formatPercent, formatTime, timeAgo } from "@/lib/format";
-import { incidentSteps, SERVICE_STATUS_KEYS, SEVERITY_KEYS, stageIndex, STATUS_KEYS } from "@/lib/narrative";
 
-const LEVEL_COLORS: Record<string, string> = { INFO: "#6366f1", WARNING: "#f59e0b", ERROR: "#ef4444", CRITICAL: "#e11d48" };
-const INTRO_KEY = "agentops.intro.dismissed";
+const LEVEL_COLORS: Record<string, string> = { INFO: "#a1a1aa", WARNING: "#d97706", ERROR: "#dc2626", CRITICAL: "#9f1239" };
 
-// -- what is going on, in one sentence ------------------------------------------------------------------
+// -- what is going on, in one line ----------------------------------------------------------------------
 interface Situation {
   tone: CalloutTone;
   icon: LucideIcon;
@@ -71,7 +53,7 @@ function situation(active: Incident[], pending: number, list: Service[], t: Tran
       tone: "warn",
       icon: Hand,
       title: t(pending === 1 ? "home.banner.decide.one" : "home.banner.decide.many", { n: pending }),
-      body: t("home.banner.decide.body", { title: awaiting.title }),
+      body: t("home.banner.decide.body", { title: incidentTitle(awaiting.title, t) }),
       action: { label: t("home.banner.decide.action"), to: `/incidents/${awaiting.id}` },
     };
   }
@@ -80,14 +62,14 @@ function situation(active: Incident[], pending: number, list: Service[], t: Tran
       tone: "bad",
       icon: AlertTriangle,
       title: t("home.banner.failed"),
-      body: t("home.banner.failed.body", { title: failed.title }),
+      body: t("home.banner.failed.body", { title: incidentTitle(failed.title, t) }),
       action: { label: t("home.banner.open"), to: `/incidents/${failed.id}` },
     };
   }
   if (working[0]) {
     return {
       tone: "info",
-      icon: Bot,
+      icon: Loader2,
       title: t(working.length === 1 ? "home.banner.working.one" : "home.banner.working.many", { n: working.length }),
       body: t("home.banner.working.body"),
       action: { label: t("home.banner.follow"), to: `/incidents/${working[0].id}` },
@@ -105,7 +87,7 @@ function situation(active: Incident[], pending: number, list: Service[], t: Tran
   if (unhealthy.length > 0) {
     return {
       tone: "warn",
-      icon: Eye,
+      icon: TriangleAlert,
       title: t("home.banner.watching", { n: unhealthy.length }),
       body: t("home.banner.watching.body", { services: unhealthy.map((s) => s.display_name || s.name).join(", ") }),
     };
@@ -113,144 +95,188 @@ function situation(active: Incident[], pending: number, list: Service[], t: Tran
   return { tone: "ok", icon: CheckCircle2, title: t("home.banner.ok"), body: t("home.banner.ok.body", { healthy, total: list.length }) };
 }
 
-function greeting(t: Translate, name: string): string {
-  const hour = new Date().getHours();
-  const key = hour < 12 ? "home.greeting.morning" : hour < 18 ? "home.greeting.afternoon" : "home.greeting.evening";
-  return t(key, { name });
-}
-
-function Hero({ active, pending, list }: { active: Incident[] | undefined; pending: number; list: Service[] | undefined }) {
+function StatusBanner({ active, pending, list }: { active: Incident[] | undefined; pending: number; list: Service[] | undefined }) {
   const t = useT();
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const stats = useQuery({ queryKey: keys.incidentStats, queryFn: () => incidents.stats(24), refetchInterval: 60_000 });
-  const usage = useQuery({ queryKey: keys.usage(7), queryFn: () => agent.usage(7) });
-  const loading = !active || !list;
-  const s = loading ? null : situation(active, pending, list, t);
-  const total = list?.length ?? 0;
-  const healthy = list?.filter((x) => x.status === "healthy").length ?? 0;
-  const firstName = (user?.full_name || user?.email || "").split(/[ @]/)[0] ?? "";
-  const gaugeTone = loading ? "brand" : healthy === total ? "ok" : healthy >= total * 0.75 ? "warn" : "bad";
-  const st = stats.data;
+  if (!active || !list) return <Skeleton className="h-[58px]" />;
+  const s = situation(active, pending, list, t);
   return (
-    <section className="card-shadow mesh relative overflow-hidden rounded-3xl border border-border bg-surface-1 p-6 sm:p-8 animate-fade-up">
-      <div className="grid items-center gap-8 lg:grid-cols-[1fr_auto]">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
-          {s ? (
-            <StatusOrb tone={s.tone}>
-              <s.icon className="size-7" />
-            </StatusOrb>
-          ) : (
-            <Skeleton className="size-16 shrink-0 rounded-full" />
-          )}
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-muted">{greeting(t, firstName)}</p>
-            {s ? (
-              <>
-                <h2 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{s.title}</h2>
-                <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-muted">{s.body}</p>
-                {s.action && (
-                  <Button size="lg" variant="primary" className="mt-5" onClick={() => navigate(s.action!.to)}>
-                    {s.action.label}
-                    <ChevronRight className="size-4" />
-                  </Button>
-                )}
-              </>
-            ) : (
-              <div aria-hidden>
-                <Skeleton className="mt-2 h-8 w-2/3" />
-                <Skeleton className="mt-3 h-5 w-full max-w-xl" />
-                <Skeleton className="mt-2 h-5 w-1/2" />
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-6 lg:flex-nowrap">
-          <RadialGauge
-            value={healthy}
-            max={total || 1}
-            tone={gaugeTone}
-            label={loading ? "–" : `${healthy}/${total}`}
-            sublabel={t("home.hero.healthy")}
-          />
-          <dl className="grid min-w-52 gap-3">
-            {[
-              { label: t("kpi.mttd"), tip: t("kpi.mttd.tip"), value: formatDuration(st?.mttd_seconds) },
-              { label: t("kpi.mttr"), tip: t("kpi.mttr.tip"), value: formatDuration(st?.mttr_seconds) },
-              { label: t("kpi.investigations"), tip: t("kpi.investigations.tip"), value: formatNumber(usage.data?.runs) },
-            ].map((item) => (
-              <div key={item.label} className="flex items-center justify-between gap-6 rounded-xl border border-border bg-surface-1/70 px-4 py-2.5">
-                <dt className="flex items-center gap-1 text-sm text-muted">
-                  {item.label} <InfoTip text={item.tip} />
-                </dt>
-                <dd className="text-lg font-semibold tabular-nums">{item.value}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      </div>
-    </section>
+    <Callout
+      tone={s.tone}
+      icon={<s.icon className={cn(s.icon === Loader2 && "animate-spin")} />}
+      title={s.title}
+      actions={s.action && <Button variant={s.tone === "warn" || s.tone === "bad" ? "primary" : "secondary"} onClick={() => navigate(s.action!.to)}>{s.action.label}</Button>}
+    >
+      {s.body}
+    </Callout>
   );
 }
 
-// -- what just happened ---------------------------------------------------------------------------------
-const ACTIVITY_ICON: Record<string, { icon: LucideIcon; tone: "brand" | "ok" | "warn" | "bad" | "neutral" }> = {
-  "incident.created": { icon: Siren, tone: "bad" },
-  "incident.escalated": { icon: AlertTriangle, tone: "bad" },
-  "incident.failed": { icon: AlertTriangle, tone: "bad" },
-  "incident.resolved": { icon: CheckCircle2, tone: "ok" },
-  "approval.requested": { icon: Hand, tone: "warn" },
-  "approval.decided": { icon: ShieldCheck, tone: "brand" },
-  "remediation.executed": { icon: Wrench, tone: "ok" },
-  "remediation.failed": { icon: Wrench, tone: "bad" },
+// -- headline numbers ------------------------------------------------------------------------------------
+function Stats({ active, pending }: { active: number | undefined; pending: number | undefined }) {
+  const t = useT();
+  const stats = useQuery({ queryKey: keys.incidentStats, queryFn: () => incidents.stats(24), refetchInterval: 60_000 });
+  const st = stats.data;
+  const items = [
+    { label: t("home.stat.open"), value: active === undefined ? "–" : formatNumber(active) },
+    { label: t("home.stat.waiting"), value: pending === undefined ? "–" : formatNumber(pending) },
+    { label: t("kpi.mttd"), tip: t("kpi.mttd.tip"), value: formatDuration(st?.mttd_seconds), hint: t("kpi.last24h") },
+    { label: t("kpi.mttr"), tip: t("kpi.mttr.tip"), value: formatDuration(st?.mttr_seconds), hint: t("kpi.last24h") },
+  ];
+  return (
+    <dl className="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-surface-1 lg:grid-cols-4">
+      {items.map((item, index) => (
+        <div
+          key={item.label}
+          className={cn(
+            "px-4 py-3",
+            index % 2 === 1 && "border-l border-border",
+            index >= 2 && "border-t border-border lg:border-t-0",
+            index === 2 && "lg:border-l",
+          )}
+        >
+          <dt className="flex items-center gap-1 text-xs text-muted">
+            {item.label}
+            {item.tip && <InfoTip text={item.tip} />}
+          </dt>
+          <dd className="mt-1 flex items-baseline gap-2">
+            <span className="text-xl font-semibold tabular-nums tracking-tight">{item.value}</span>
+            {item.hint && <span className="text-xs text-muted">{item.hint}</span>}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+// -- open incidents --------------------------------------------------------------------------------------
+function OpenIncidents({ query }: { query: { data: { items: Incident[] } | undefined; isPending: boolean; error: unknown; refetch: () => unknown } }) {
+  const t = useT();
+  const navigate = useNavigate();
+  return (
+    <Card className="min-w-0">
+      <CardHeader title={t("home.incidents.title")} actions={<HeaderLink to="/incidents">{t("common.viewAll")}</HeaderLink>} />
+      <QueryView query={query} skeleton={<div className="space-y-2 p-4"><Skeleton className="h-6" /><Skeleton className="h-6" /><Skeleton className="h-6" /></div>}>
+        {(page) =>
+          page.items.length === 0 ? (
+            <EmptyState title={t("home.incidents.empty")} description={t("home.incidents.emptyHint")} />
+          ) : (
+            <Table>
+              <thead>
+                <tr>
+                  <Th>{t("incidents.col.problem")}</Th>
+                  <Th>{t("incidents.severity")}</Th>
+                  <Th>{t("incidents.status")}</Th>
+                  <Th className="text-right">{t("incidents.col.created")}</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {page.items.map((i) => (
+                  <tr key={i.id} className="cursor-pointer hover:bg-surface-0" onClick={() => navigate(`/incidents/${i.id}`)}>
+                    <Td className="max-w-0 w-full">
+                      <Link to={`/incidents/${i.id}`} className="block truncate font-medium text-fg" onClick={(e) => e.stopPropagation()}>
+                        {incidentTitle(i.title, t)}
+                      </Link>
+                      <span className="block truncate text-xs text-muted">
+                        <span className="font-mono">{i.key}</span> · {i.affected_services.join(", ")}
+                      </span>
+                    </Td>
+                    <Td><SeverityBadge severity={i.severity} /></Td>
+                    <Td><IncidentStatusBadge status={i.status} /></Td>
+                    <Td className="whitespace-nowrap text-right text-muted">{timeAgo(i.created_at)}</Td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          )
+        }
+      </QueryView>
+    </Card>
+  );
+}
+
+// -- services ---------------------------------------------------------------------------------------------
+function ServicesPanel({ list }: { list: Service[] }) {
+  const t = useT();
+  const customer = list.filter((s) => s.kind === "demo");
+  const platform = list.filter((s) => s.kind !== "demo");
+  const platformDown = platform.filter((s) => s.status !== "healthy");
+  return (
+    <Card className="min-w-0">
+      <CardHeader title={t("home.services.title")} actions={<HeaderLink to="/services">{t("common.viewAll")}</HeaderLink>} />
+      <ul>
+        {customer.map((s) => {
+          const rate = s.latest_metrics.request_rate;
+          const p95 = s.latest_metrics.latency_p95_ms;
+          return (
+            <li key={s.name} className="border-b border-border last:border-b-0">
+              <Link to={`/services?service=${s.name}`} className="flex items-center gap-2.5 px-4 py-2.5 text-[13px] hover:bg-surface-0">
+                <Dot tone={serviceTone[s.status] ?? "neutral"} />
+                <span className="min-w-0 flex-1 truncate font-medium">{s.name}</span>
+                <span className="tabular-nums text-muted" title={t("kpi.requests")}>
+                  {typeof rate === "number" ? `${formatNumber(rate, 1)}/s` : "–"}
+                </span>
+                <span className="w-16 text-right tabular-nums text-muted" title={t("kpi.latency")}>
+                  {typeof p95 === "number" ? `${formatNumber(p95)} ms` : "–"}
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+        <li>
+          <Link to="/services" className="flex items-center gap-2.5 px-4 py-2.5 text-[13px] text-muted hover:bg-surface-0">
+            <Dot tone={platformDown.length === 0 ? "ok" : "warn"} />
+            <span className="flex-1">{t("home.services.platform", { ok: platform.length - platformDown.length, total: platform.length })}</span>
+          </Link>
+        </li>
+      </ul>
+    </Card>
+  );
+}
+
+// -- recent activity ---------------------------------------------------------------------------------------
+const ACTIVITY_TONE: Record<string, "bad" | "ok" | "warn" | "info" | "neutral"> = {
+  "incident.created": "bad",
+  "incident.escalated": "bad",
+  "incident.failed": "bad",
+  "incident.resolved": "ok",
+  "approval.requested": "warn",
+  "approval.decided": "info",
+  "remediation.executed": "ok",
+  "remediation.failed": "bad",
 };
 
-function LiveActivity() {
+function RecentActivity() {
   const t = useT();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const feed = useQuery({ queryKey: ["notifications", "feed"], queryFn: () => notificationsApi.inbox({ limit: 7 }) });
+  const feed = useQuery({ queryKey: ["notifications", "feed"], queryFn: () => notificationsApi.inbox({ limit: 8 }) });
   useChannel("notifications", () => void queryClient.invalidateQueries({ queryKey: ["notifications", "feed"] }));
   return (
-    <Card className="flex h-full flex-col">
-      <CardHeader
-        title={
-          <span className="flex items-center gap-2">
-            <span className="relative flex size-2.5">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-ok opacity-60" />
-              <span className="relative inline-flex size-2.5 rounded-full bg-ok" />
-            </span>
-            {t("home.activity.title")}
-          </span>
-        }
-        description={t("home.activity.description")}
-      />
-      <QueryView query={feed} skeleton={<Skeleton className="m-6 h-48" />}>
+    <Card>
+      <CardHeader title={t("home.activity.title")} />
+      <QueryView query={feed} skeleton={<div className="space-y-2 p-4"><Skeleton className="h-5" /><Skeleton className="h-5" /></div>}>
         {(page) =>
           page.items.length === 0 ? (
             <EmptyState title={t("home.activity.empty")} description={t("home.activity.emptyHint")} />
           ) : (
-            <ol className="relative flex-1 px-4 py-3">
-              {page.items.map((n: Notification, index: number) => {
-                const look = ACTIVITY_ICON[n.type] ?? { icon: BellRing, tone: "neutral" as const };
-                return (
-                  <li key={n.id} className="animate-fade-up" style={{ animationDelay: `${index * 50}ms` }}>
-                    <button
-                      className="flex w-full gap-3 rounded-xl px-2 py-2.5 text-left transition-colors hover:bg-surface-2"
-                      onClick={() => n.incident_id && navigate(`/incidents/${n.incident_id}`)}
-                    >
-                      <IconTile tone={look.tone} className="size-9">
-                        <look.icon className="size-4" />
-                      </IconTile>
-                      <span className="min-w-0 flex-1">
-                        <span className="line-clamp-1 text-sm font-medium">{n.title}</span>
-                        <span className="line-clamp-1 text-xs text-muted">{n.body}</span>
-                      </span>
-                      <span className="shrink-0 pt-0.5 text-xs text-muted">{timeAgo(n.created_at)}</span>
-                    </button>
-                  </li>
-                );
-              })}
+            <ol>
+              {page.items.map((n: Notification) => (
+                <li key={n.id} className="border-b border-border last:border-b-0">
+                  <button
+                    className="flex w-full items-baseline gap-3 px-4 py-2 text-left text-[13px] hover:bg-surface-0 disabled:cursor-default disabled:hover:bg-transparent"
+                    disabled={!n.incident_id}
+                    onClick={() => n.incident_id && navigate(`/incidents/${n.incident_id}`)}
+                  >
+                    <span className="w-16 shrink-0 font-mono text-xs text-muted" title={timeAgo(n.created_at)}>{formatTime(n.created_at).slice(0, 5)}</span>
+                    <Dot tone={ACTIVITY_TONE[n.type] ?? "neutral"} className="translate-y-[-1px]" />
+                    <span className="min-w-0 flex-1 truncate">
+                      <span className="text-fg">{humanizeActions(n.title, t)}</span>
+                      <span className="text-muted"> · {humanizeActions(n.body, t)}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
             </ol>
           )
         }
@@ -259,135 +285,8 @@ function LiveActivity() {
   );
 }
 
-// -- incidents and services ------------------------------------------------------------------------------
-const SEVERITY_BAR: Record<string, string> = { low: "bg-info", medium: "bg-warn", high: "bg-bad", critical: "bg-critical" };
-
-function IncidentRow({ incident, t, index }: { incident: Incident; t: Translate; index: number }) {
-  const awaiting = incident.status === "AWAITING_APPROVAL";
-  return (
-    <li className="animate-fade-up" style={{ animationDelay: `${index * 60}ms` }}>
-      <Link to={`/incidents/${incident.id}`} className="group relative block py-4 pl-7 pr-6 transition-colors hover:bg-surface-2/70">
-        <span className={cn("absolute bottom-4 left-0 top-4 w-1 rounded-r-full", SEVERITY_BAR[incident.severity])} aria-hidden />
-        <div className="flex items-start gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[15px] font-medium">{incident.title}</span>
-              {awaiting && <Badge tone="warn">{t("home.needsDecision")}</Badge>}
-            </div>
-            <p className="mt-0.5 text-sm text-muted">
-              {incident.affected_services.join(", ")} · {t(SEVERITY_KEYS[incident.severity])} · {timeAgo(incident.created_at)}
-            </p>
-            <div className="mt-3 max-w-md">
-              <Stepper steps={incidentSteps(t)} current={stageIndex(incident.status)} failed={incident.status === "FAILED"} compact />
-              <p className="mt-1.5 text-xs font-medium text-muted">{t(STATUS_KEYS[incident.status])}</p>
-            </div>
-          </div>
-          <ChevronRight className="mt-1 size-5 shrink-0 text-muted transition-transform group-hover:translate-x-0.5" aria-hidden />
-        </div>
-      </Link>
-    </li>
-  );
-}
-
-function ServiceTiles({ list }: { list: Service[] }) {
-  const t = useT();
-  const customer = list.filter((s) => s.kind === "demo");
-  const platform = list.filter((s) => s.kind !== "demo");
-  const platformOk = platform.filter((s) => s.status === "healthy").length;
-  const series = useQueries({
-    queries: customer.map((s) => ({
-      queryKey: keys.series(s.name, "request_rate", 60),
-      queryFn: () => services.series(s.name, "request_rate", 60, 60),
-      refetchInterval: 30_000,
-    })),
-  });
-  return (
-    <Card>
-      <CardHeader
-        title={t("home.services.title")}
-        description={t("home.services.description")}
-        actions={<Link to="/services" className="text-sm font-medium text-accent hover:underline">{t("common.viewAll")}</Link>}
-      />
-      <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
-        {customer.map((s, i) => {
-          const tone = serviceTone[s.status] ?? "neutral";
-          const orb: CalloutTone = tone === "ok" ? "ok" : tone === "warn" ? "warn" : tone === "bad" ? "bad" : "neutral";
-          const points = series[i]?.data?.points.map((p) => p.value) ?? [];
-          const rate = s.latest_metrics.request_rate;
-          return (
-            <Link key={s.name} to={`/services?service=${s.name}`} className="lift rounded-2xl border border-border bg-surface-1 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-[15px] font-medium">{s.display_name || s.name}</span>
-                <span className={cn("flex items-center gap-1.5 text-xs font-medium", orb === "ok" ? "text-ok" : orb === "warn" ? "text-warn" : orb === "bad" ? "text-bad" : "text-muted")}>
-                  <StatusOrb tone={orb} size="sm" />
-                  {t(SERVICE_STATUS_KEYS[s.status])}
-                </span>
-              </div>
-              <Sparkline values={points} tone={orb === "ok" || orb === "neutral" ? "brand" : orb} className="mt-3" />
-              <p className="mt-1 text-xs text-muted">
-                {typeof rate === "number" ? t("home.services.rate", { n: formatNumber(rate, 1) }) : t("common.unavailable")}
-              </p>
-            </Link>
-          );
-        })}
-      </div>
-      <Link to="/services" className="flex items-center justify-between border-t border-border px-6 py-3 text-sm text-muted hover:bg-surface-2">
-        <span className="flex items-center gap-2">
-          <Activity className="size-4" aria-hidden />
-          {t("home.services.platform", { ok: platformOk, total: platform.length })}
-        </span>
-        <ChevronRight className="size-4" aria-hidden />
-      </Link>
-    </Card>
-  );
-}
-
-// -- how the platform works, for first-time visitors ---------------------------------------------------
-function HowItWorks() {
-  const t = useT();
-  const [hidden, setHidden] = useState(() => localStorage.getItem(INTRO_KEY) === "1");
-  if (hidden) return null;
-  const steps = [
-    { icon: Eye, title: t("intro.watch.title"), body: t("intro.watch.body") },
-    { icon: BellRing, title: t("intro.detect.title"), body: t("intro.detect.body") },
-    { icon: Sparkles, title: t("intro.investigate.title"), body: t("intro.investigate.body") },
-    { icon: ShieldCheck, title: t("intro.approve.title"), body: t("intro.approve.body") },
-  ];
-  return (
-    <Card className="relative p-6 animate-fade-up">
-      <button
-        className="absolute right-4 top-4 rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-fg"
-        aria-label={t("intro.dismiss")}
-        title={t("intro.dismiss")}
-        onClick={() => {
-          localStorage.setItem(INTRO_KEY, "1");
-          setHidden(true);
-        }}
-      >
-        <X className="size-4" />
-      </button>
-      <h2 className="text-base font-semibold">{t("intro.title")}</h2>
-      <ol className="relative mt-5 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-        <span className="bg-brand absolute left-5 right-5 top-5 hidden h-0.5 opacity-30 lg:block" aria-hidden />
-        {steps.map((step, index) => (
-          <li key={step.title} className="relative">
-            <span className="bg-brand relative flex size-10 items-center justify-center rounded-full text-white shadow-[0_8px_20px_-8px_rgba(79,70,229,0.7)]">
-              <step.icon className="size-[18px]" aria-hidden />
-            </span>
-            <p className="mt-3 text-[15px] font-semibold">
-              <span className="text-muted">{index + 1}. </span>
-              {step.title}
-            </p>
-            <p className="mt-1 text-sm leading-relaxed text-muted">{step.body}</p>
-          </li>
-        ))}
-      </ol>
-    </Card>
-  );
-}
-
-// -- technical charts, collapsed by default -------------------------------------------------------------
-function TechnicalCharts({ demoServices }: { demoServices: string[] }) {
+// -- charts for engineers, collapsed by default -------------------------------------------------------
+function Metrics({ demoServices }: { demoServices: string[] }) {
   const t = useT();
   const navigate = useNavigate();
   const summary = useQuery({ queryKey: keys.summary, queryFn: services.summary, refetchInterval: 30_000 });
@@ -403,18 +302,26 @@ function TechnicalCharts({ demoServices }: { demoServices: string[] }) {
   });
   const s = summary.data;
   const levelRows = (logStats.data?.series ?? []).map((row) => ({ minute: formatTime(row.minute).slice(0, 5), ...row.counts }));
+  const numbers = [
+    { label: t("kpi.errorRate"), value: formatPercent(s?.error_rate) },
+    { label: t("kpi.latency"), value: s?.avg_latency_p95_ms != null ? `${formatNumber(s.avg_latency_p95_ms)} ms` : "–" },
+    { label: t("kpi.requests"), value: s ? `${formatNumber(s.request_rate, 1)}/s` : "–" },
+    { label: usage.data?.estimated ? t("kpi.tokens.estimated") : t("kpi.tokens"), value: formatCompact(usage.data?.total_tokens) },
+  ];
   return (
-    <>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <KpiCard label={t("kpi.errorRate")} loading={summary.isPending} value={formatPercent(s?.error_rate)} hint={t("kpi.errorRate.hint")} />
-        <KpiCard label={t("kpi.latency")} loading={summary.isPending} value={s?.avg_latency_p95_ms != null ? `${formatNumber(s.avg_latency_p95_ms)} ms` : "–"} hint={t("kpi.latency.hint")} />
-        <KpiCard label={t("kpi.requests")} loading={summary.isPending} value={s ? `${formatNumber(s.request_rate, 1)}/s` : "–"} hint={t("kpi.requests.hint")} />
-        <KpiCard label={t("kpi.tokens")} loading={usage.isPending} value={formatCompact(usage.data?.total_tokens)} hint={usage.data?.estimated ? t("kpi.tokens.estimated") : t("kpi.tokens.hint")} />
-      </div>
-      <div className="mt-4 grid gap-4 xl:grid-cols-2">
+    <div className="space-y-4">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[13px] lg:grid-cols-4">
+        {numbers.map((n) => (
+          <div key={n.label} className="flex items-baseline justify-between gap-3 border-b border-border pb-2">
+            <dt className="text-muted">{n.label}</dt>
+            <dd className="font-medium tabular-nums">{n.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="grid gap-4 xl:grid-cols-2">
         <Card>
           <CardHeader title={t("chart.errorRate.title")} description={t("chart.errorRate.description")} />
-          <div className="p-4">
+          <div className="p-3">
             {errorSeries.some((q) => q.isPending) ? (
               <Skeleton className="h-52 w-full" />
             ) : (
@@ -427,7 +334,7 @@ function TechnicalCharts({ demoServices }: { demoServices: string[] }) {
         </Card>
         <Card>
           <CardHeader title={t("chart.logVolume.title")} description={t("chart.logVolume.description")} />
-          <div className="p-4">
+          <div className="p-3">
             {logStats.error ? (
               <ErrorState error={logStats.error} />
             ) : logStats.isPending ? (
@@ -439,7 +346,7 @@ function TechnicalCharts({ demoServices }: { demoServices: string[] }) {
         </Card>
         <Card>
           <CardHeader title={t("chart.tokens.title")} description={t("chart.tokens.description")} />
-          <div className="p-4">
+          <div className="p-3">
             <QueryView query={usage} skeleton={<Skeleton className="h-52" />}>
               {(u) => (
                 <StackedBars
@@ -453,14 +360,14 @@ function TechnicalCharts({ demoServices }: { demoServices: string[] }) {
         </Card>
         <Card>
           <CardHeader title={t("chart.dependencies.title")} description={t("chart.dependencies.description")} />
-          <div className="p-4">
+          <div className="p-3">
             <QueryView query={topology} skeleton={<Skeleton className="h-48" />}>
               {(topo) => <DependencyGraph topology={topo} onSelect={(id) => navigate(`/services?service=${id}`)} />}
             </QueryView>
           </div>
         </Card>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -486,42 +393,19 @@ export default function OverviewPage() {
   const demoServices = (serviceList.data ?? []).filter((s) => s.kind === "demo").map((s) => s.name);
 
   return (
-    <div className="space-y-6">
-      <h1 className="sr-only">{t("home.title")}</h1>
-      <Hero active={active.data?.items} pending={pending.data?.total ?? 0} list={serviceList.data} />
-      <HowItWorks />
-      <div className="grid gap-6 lg:grid-cols-5">
-        <Card className="lg:col-span-3">
-          <CardHeader
-            title={t("home.incidents.title")}
-            description={t("home.incidents.description")}
-            actions={<Link to="/incidents" className="text-sm font-medium text-accent hover:underline">{t("common.viewAll")}</Link>}
-          />
-          <div className="min-h-60">
-          <QueryView query={active} skeleton={<Skeleton className="m-6 h-48" />}>
-            {(page) =>
-              page.items.length === 0 ? (
-                <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
-                  <IconTile tone="ok" className="size-12 rounded-2xl"><CheckCircle2 className="size-6" /></IconTile>
-                  <p className="text-[15px] font-medium">{t("home.incidents.empty")}</p>
-                  <p className="max-w-sm text-sm text-muted">{t("home.incidents.emptyHint")}</p>
-                </div>
-              ) : (
-                <ul className="divide-y divide-border/60">{page.items.map((i, index) => <IncidentRow key={i.id} incident={i} t={t} index={index} />)}</ul>
-              )
-            }
-          </QueryView>
-          </div>
-        </Card>
-        <div className="lg:col-span-2">
-          <LiveActivity />
-        </div>
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold tracking-tight">{t("home.title")}</h1>
+      <StatusBanner active={active.data?.items} pending={pending.data?.total ?? 0} list={serviceList.data} />
+      <Stats active={active.data?.total} pending={pending.data?.total} />
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <OpenIncidents query={active} />
+        <QueryView query={serviceList} skeleton={<Skeleton className="h-64" />}>
+          {(list) => <ServicesPanel list={list} />}
+        </QueryView>
       </div>
-      <QueryView query={serviceList} skeleton={<Skeleton className="h-72 rounded-2xl" />}>
-        {(list) => <ServiceTiles list={list} />}
-      </QueryView>
+      <RecentActivity />
       <Collapsible title={t("home.technical.title")} hint={t("home.technical.hint")} lazy>
-        <TechnicalCharts demoServices={demoServices} />
+        <Metrics demoServices={demoServices} />
       </Collapsible>
     </div>
   );

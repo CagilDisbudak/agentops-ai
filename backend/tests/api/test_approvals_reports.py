@@ -78,6 +78,24 @@ class TestApprovals:
         [requested] = [e.data for e in env.bus.envelopes(APPROVALS_EVENTS, "approval.requested")]
         assert requested["reasoning"] == "Process exited" and requested["risk_level"] == "medium"
 
+    async def test_translations_are_stored_for_known_languages(
+        self, env: Env, tokens: dict[str, dict[str, str]]
+    ) -> None:
+        outcome = await env.manager.handle_signal(signal("db_connection_failure", "payment-service"))
+        turkish = {"reasoning": "Süreç sonlandı", "expected_impact": "Kısa kesinti"}
+        for bad in ({"en": turkish}, {"xx": turkish}, {"tr": {"reasoning": "ok ok", "expected_impact": "x"}}):
+            refused = await env.client.post(
+                APPROVALS, headers=tokens["engineer"], json={**body(outcome.incident_id), "translations": bad}
+            )
+            assert refused.status_code == 422, bad
+        created = await env.client.post(
+            APPROVALS, headers=tokens["engineer"], json={**body(outcome.incident_id), "translations": {"tr": turkish}}
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["translations"] == {"tr": turkish}
+        listed = (await env.client.get(APPROVALS, headers=tokens["viewer"])).json()["items"]
+        assert listed[0]["translations"] == {"tr": turkish} and listed[0]["reasoning"] == "Process exited"
+
         await env.client.patch(
             f"/api/v1/incidents/{outcome.incident_id}",
             headers=tokens["engineer"],

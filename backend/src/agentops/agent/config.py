@@ -42,6 +42,10 @@ class AgentSettings(AIServiceSettings):
     #: action appears, or give up.
     verify_timeout_seconds: float = Field(default=180.0, gt=0, le=3600)
     verify_interval_seconds: float = Field(default=10.0, gt=0, le=300)
+    #: Languages besides English the AI's analysis, plan and approval texts are translated into after an
+    #: investigation (comma-separated; the dashboard shows the user's language when a translation exists).
+    #: Empty disables translation.
+    output_languages: str = "tr"
     #: Services remediation proposals may target (anything else is rejected).
     remediation_allowlist: str = "user-service,order-service,payment-service,inventory-service"
 
@@ -55,6 +59,14 @@ class AgentSettings(AIServiceSettings):
     @property
     def llm_allowed_host_set(self) -> frozenset[str]:
         return frozenset(h.strip().lower() for h in self.llm_allowed_hosts.split(",") if h.strip())
+
+    @property
+    def output_language_list(self) -> list[str]:
+        """Configured translation languages that the platform knows how to name (unknown codes are ignored)."""
+        from agentops.llm.languages import LANGUAGE_NAMES
+
+        codes = [c.strip().lower() for c in self.output_languages.split(",") if c.strip()]
+        return [c for c in dict.fromkeys(codes) if c in LANGUAGE_NAMES]
 
     @property
     def allowlist(self) -> frozenset[str]:

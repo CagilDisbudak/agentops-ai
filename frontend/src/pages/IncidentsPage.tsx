@@ -27,7 +27,7 @@ import {
 } from "@/components/ui";
 import { useLiveInvalidate } from "@/hooks/useLive";
 import { formatDateTime, timeAgo } from "@/lib/format";
-import { SEVERITY_KEYS, STATUS_KEYS } from "@/lib/narrative";
+import { incidentTitle, SEVERITY_KEYS, STATUS_KEYS } from "@/lib/narrative";
 import { P } from "@/lib/permissions";
 import { useT } from "@/i18n";
 
@@ -158,7 +158,7 @@ export default function IncidentsPage() {
                     {page.items.map((i) => (
                       <tr key={i.id} className="cursor-pointer hover:bg-surface-2/60" onClick={() => navigate(`/incidents/${i.id}`)}>
                         <Td className="max-w-md">
-                          <span className="line-clamp-1 font-medium">{i.title}</span>
+                          <span className="line-clamp-1 font-medium">{incidentTitle(i.title, t)}</span>
                           <span className="text-xs text-muted">
                             <span className="font-mono">{i.key}</span>
                             {i.occurrence_count > 1 && ` · ${t("incidents.signals", { n: i.occurrence_count })}`}

@@ -9,7 +9,6 @@ import { ServiceStatusBadge } from "@/components/badges";
 import { TimeSeriesChart } from "@/components/charts";
 import { DependencyGraph } from "@/components/DependencyGraph";
 import {
-  Badge,
   Button,
   Card,
   CardHeader,
@@ -22,6 +21,10 @@ import {
   QueryView,
   Select,
   Skeleton,
+  StatusText,
+  Table,
+  Td,
+  Th,
 } from "@/components/ui";
 import { useAuth } from "@/auth/AuthContext";
 import { useLiveInvalidate } from "@/hooks/useLive";
@@ -129,24 +132,25 @@ function FaultPanel() {
       />
       <QueryView query={state} skeleton={<Skeleton className="m-4 h-32" />}>
         {(rows) => (
-          <ul className="divide-y divide-border/60">
+          <ul>
             {rows.map((row) => (
-              <li key={row.service} className="flex flex-wrap items-center gap-3 px-5 py-3">
-                <span className="w-40 text-sm font-medium">{row.service}</span>
-                <span className="flex flex-1 flex-wrap gap-1.5">
-                  {!row.reachable && <Badge tone="bad">{t("fault.unreachable", { error: row.error ?? "" })}</Badge>}
-                  {row.reachable && row.faults.length === 0 && <span className="text-sm text-muted">{t("fault.none")}</span>}
+              <li key={row.service} className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2 text-[13px] last:border-b-0">
+                <span className="w-40 font-medium">{row.service}</span>
+                <span className="flex flex-1 flex-wrap gap-x-4 gap-y-1">
+                  {!row.reachable && <StatusText tone="bad">{t("fault.unreachable", { error: row.error ?? "" })}</StatusText>}
+                  {row.reachable && row.faults.length === 0 && <span className="text-muted">{t("fault.none")}</span>}
                   {row.faults.map((f) => (
-                    <Badge key={f.type} tone="critical" title={formatDateTime(f.activated_at)}>
-                      {faultName(f.type, t)}{f.expires_at ? ` · ${t("fault.clears", { when: timeUntil(f.expires_at) })}` : ""}
-                    </Badge>
+                    <StatusText key={f.type} tone="bad" title={formatDateTime(f.activated_at)}>
+                      {faultName(f.type, t)}
+                      {f.expires_at && <span className="text-muted">· {t("fault.clears", { when: timeUntil(f.expires_at) })}</span>}
+                    </StatusText>
                   ))}
                 </span>
-                <div className="flex gap-2">
-                  <Button size="sm" variant="danger" icon={<Zap className="size-3.5" />} disabled={!allowed || !row.reachable} onClick={() => setTarget(row)}>
+                <div className="flex gap-1.5">
+                  <Button size="sm" variant="danger" icon={<Zap />} disabled={!allowed || !row.reachable} onClick={() => setTarget(row)}>
                     {t("fault.injectShort")}
                   </Button>
-                  <Button size="sm" icon={<ZapOff className="size-3.5" />} disabled={!allowed || !row.faults.length} loading={clear.isPending && clear.variables === row.service} onClick={() => clear.mutate(row.service)}>
+                  <Button size="sm" icon={<ZapOff />} disabled={!allowed || !row.faults.length} loading={clear.isPending && clear.variables === row.service} onClick={() => clear.mutate(row.service)}>
                     {t("fault.clear")}
                   </Button>
                 </div>
@@ -155,7 +159,7 @@ function FaultPanel() {
           </ul>
         )}
       </QueryView>
-      {clear.error && <div className="px-5 pb-4"><InlineError error={clear.error} /></div>}
+      {clear.error && <div className="px-4 pb-3"><InlineError error={clear.error} /></div>}
       {target && <FaultDialog target={target} onClose={() => setTarget(null)} />}
     </Card>
   );
@@ -179,7 +183,7 @@ function ServiceDetail({ service }: { service: Service }) {
         actions={
           <>
             <ServiceStatusBadge status={service.status} />
-            <Select aria-label={t("services.window")} className="h-8 w-36 text-sm" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+            <Select aria-label={t("services.window")} className="w-36" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
               <option value={15}>{t("services.window.15m")}</option>
               <option value={60}>{t("services.window.1h")}</option>
               <option value={360}>{t("services.window.6h")}</option>
@@ -193,11 +197,11 @@ function ServiceDetail({ service }: { service: Service }) {
           const q = charts[i];
           return (
             <div key={c.metric}>
-              <p className="mb-1 text-sm text-muted">{t(c.label)}</p>
+              <p className="mb-1 text-xs text-muted">{t(c.label)}</p>
               {!q || q.isPending ? (
                 <Skeleton className="h-44" />
               ) : q.error ? (
-                <p className="py-10 text-center text-sm text-muted">{t("common.unavailable")}</p>
+                <p className="py-10 text-center text-[13px] text-muted">{t("common.unavailable")}</p>
               ) : (
                 <TimeSeriesChart height={170} format={c.format} series={[{ key: c.metric, label: t(c.label), points: q.data?.points ?? [] }]} />
               )}
@@ -227,28 +231,52 @@ export default function ServicesPage() {
           rows.length === 0 ? (
             <Card><EmptyState title={t("services.empty")} description={t("services.emptyHint")} /></Card>
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {rows.map((s) => (
-                <button key={s.name} onClick={() => select(s.name)} className="text-left">
-                  <Card className={cn("h-full p-4 transition-colors hover:border-accent/50", selectedName === s.name && "border-accent")}>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-[15px] font-semibold">{s.display_name || s.name}</p>
-                        <p className="text-xs text-muted">{s.kind === "demo" ? t("services.kind.demo") : t("services.kind.platform")}{s.version ? ` · v${s.version}` : ""}</p>
-                      </div>
-                      <ServiceStatusBadge status={s.status} />
-                    </div>
-                    {s.status_reason && <p className="mt-2 line-clamp-2 text-sm text-warn">{s.status_reason}</p>}
-                    <dl className="mt-3 grid grid-cols-3 gap-2 text-xs">
-                      <div><dt className="text-muted">{t("services.metric.requests")}</dt><dd className="tabular-nums">{metric(s, "request_rate")}</dd></div>
-                      <div><dt className="text-muted">{t("services.metric.errors")}</dt><dd className="tabular-nums">{metric(s, "error_rate")}</dd></div>
-                      <div><dt className="text-muted">{t("services.metric.latency")}</dt><dd className="tabular-nums">{metric(s, "latency_p95_ms")}</dd></div>
-                    </dl>
-                    <p className="mt-2 text-xs text-muted">{t("services.updated", { when: timeAgo(s.latest_metrics_at) })}</p>
-                  </Card>
-                </button>
-              ))}
-            </div>
+            <Card>
+              <Table>
+                <thead>
+                  <tr>
+                    <Th>{t("services.col.service")}</Th>
+                    <Th>{t("incidents.status")}</Th>
+                    <Th className="text-right">{t("services.metric.requests")}</Th>
+                    <Th className="text-right">{t("services.metric.errors")}</Th>
+                    <Th className="text-right">{t("services.metric.latency")}</Th>
+                    <Th className="text-right">{t("services.col.updated")}</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(["demo", "platform"] as const).map((group) => {
+                    const members = rows.filter((r) => (group === "demo" ? r.kind === "demo" : r.kind !== "demo"));
+                    if (members.length === 0) return null;
+                    return [
+                      <tr key={group}>
+                        <td colSpan={6} className="border-b border-border bg-surface-0 px-4 py-1.5 text-xs font-medium text-muted">
+                          {group === "demo" ? t("services.group.demo") : t("services.group.platform")}
+                        </td>
+                      </tr>,
+                      ...members.map((s) => (
+                        <tr
+                          key={s.name}
+                          onClick={() => select(s.name)}
+                          className={cn("cursor-pointer", selectedName === s.name ? "bg-surface-2" : "hover:bg-surface-0")}
+                          aria-selected={selectedName === s.name}
+                        >
+                          <Td>
+                            <span className="font-medium">{s.name}</span>
+                            {s.version && <span className="ml-2 text-xs text-muted">v{s.version}</span>}
+                            {s.status_reason && <span className="block text-xs text-warn">{s.status_reason}</span>}
+                          </Td>
+                          <Td><ServiceStatusBadge status={s.status} /></Td>
+                          <Td className="text-right tabular-nums">{metric(s, "request_rate")}</Td>
+                          <Td className="text-right tabular-nums">{metric(s, "error_rate")}</Td>
+                          <Td className="text-right tabular-nums">{metric(s, "latency_p95_ms")}</Td>
+                          <Td className="whitespace-nowrap text-right text-muted">{timeAgo(s.latest_metrics_at)}</Td>
+                        </tr>
+                      )),
+                    ];
+                  })}
+                </tbody>
+              </Table>
+            </Card>
           )
         }
       </QueryView>

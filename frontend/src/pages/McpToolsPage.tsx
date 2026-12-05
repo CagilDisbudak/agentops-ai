@@ -5,7 +5,7 @@ import { Fragment, useState } from "react";
 import { keys, mcp } from "@/api/endpoints";
 import type { McpTool } from "@/api/types";
 import { useAuth } from "@/auth/AuthContext";
-import { Badge, Card, CardHeader, EmptyState, KeyValue, PageHeader, QueryView, Skeleton, Table, Td, Th } from "@/components/ui";
+import { Badge, Card, CardHeader, EmptyState, KeyValue, PageHeader, QueryView, Skeleton, StatusText, Table, Td, Th } from "@/components/ui";
 import { useLiveInvalidate } from "@/hooks/useLive";
 import { formatDateTime, timeAgo } from "@/lib/format";
 import { P } from "@/lib/permissions";
@@ -21,11 +21,11 @@ function ToolRow({ tool }: { tool: McpTool }) {
       <tr className="cursor-pointer hover:bg-surface-2/60" onClick={() => setOpen((v) => !v)}>
         <Td className="font-mono text-xs text-accent">{tool.name}</Td>
         <Td className="max-w-md text-xs text-muted">{tool.description}</Td>
-        <Td><Badge tone={tool.access === "read" ? "info" : "warn"}>{tool.access === "read" ? t("mcp.access.read") : t("mcp.access.write")}</Badge></Td>
+        <Td><StatusText tone={tool.access === "read" ? "neutral" : "warn"}>{tool.access === "read" ? t("mcp.access.read") : t("mcp.access.write")}</StatusText></Td>
         <Td className="font-mono text-[11px]">{tool.required_scope}</Td>
         <Td>
           <span className="flex gap-1.5">
-            {tool.requires_approval && <Badge tone="bad" title={t("mcp.guard.approval.tip")}><Lock className="size-3" /> {t("mcp.guard.approval")}</Badge>}
+            {tool.requires_approval && <Badge title={t("mcp.guard.approval.tip")}><Lock className="size-3" /> {t("mcp.guard.approval")}</Badge>}
             {tool.open_world && <Badge title={t("mcp.guard.external.tip")}><Globe className="size-3" /> {t("mcp.guard.external")}</Badge>}
           </span>
         </Td>
@@ -71,7 +71,7 @@ function RecentCalls() {
                   <Td className="whitespace-nowrap text-xs text-muted" ><span title={formatDateTime(e.occurred_at)}>{timeAgo(e.occurred_at)}</span></Td>
                   <Td className="font-mono text-xs">{e.resource_id}</Td>
                   <Td className="text-xs">{e.actor_name ?? e.actor_id} <span className="text-muted">({e.actor_type})</span></Td>
-                  <Td><Badge tone={e.outcome === "success" ? "ok" : e.outcome === "denied" ? "warn" : "bad"}>{e.outcome}</Badge></Td>
+                  <Td><StatusText tone={e.outcome === "success" ? "ok" : e.outcome === "denied" ? "warn" : "bad"}>{e.outcome}</StatusText></Td>
                   <Td className="max-w-md text-[11px] text-muted">
                     {typeof e.details.reason === "string" ? e.details.reason : JSON.stringify(e.details.arguments ?? {})}
                     {typeof e.details.duration_ms === "number" ? ` · ${e.details.duration_ms} ms` : ""}

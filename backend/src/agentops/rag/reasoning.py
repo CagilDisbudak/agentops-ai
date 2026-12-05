@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from agentops.llm.base import ChatMessage, ReasoningContext, ToolSpec
-from agentops.rag.service import GroundedAnswer
+from agentops.rag.service import NOT_ANSWERED, GroundedAnswer
 
 _WORD = re.compile(r"[a-z0-9]+")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
@@ -64,7 +64,7 @@ def extractive_answer(
     """Pick the source sentences that best match the question and cite their sources.
 
     Headings and metadata lines are skipped; for "how do I fix ..." questions sentences from remediation
-    sections are preferred.
+    sections are preferred. The quoted sentences stay in the language of the source documents.
     """
     question = str(context.data.get("question", ""))
     question_terms = _terms(question)
@@ -93,8 +93,9 @@ def extractive_answer(
             score = overlap + (3 if wants_action and in_remediation else 0)
             scored.append((score, int(source["index"]), clean))
     if not scored:
+        language = str(context.data.get("language", "en"))
         return GroundedAnswer(
-            answer="The available sources do not answer this question.",
+            answer=NOT_ANSWERED.get(language, NOT_ANSWERED["en"]),
             cited_sources=[],
             insufficient_context=True,
         )

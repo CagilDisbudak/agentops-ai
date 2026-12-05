@@ -20,6 +20,7 @@ import {
   QueryView,
   Select,
   Skeleton,
+  StatusText,
   Table,
   Tabs,
   Td,
@@ -27,7 +28,7 @@ import {
 } from "@/components/ui";
 import { formatBytes, timeAgo } from "@/lib/format";
 import { P } from "@/lib/permissions";
-import { type MessageKey, useT } from "@/i18n";
+import { type MessageKey, useI18n, useT } from "@/i18n";
 
 const SOURCE_TYPES: SourceType[] = ["runbook", "architecture", "markdown", "pdf", "text", "github", "incident"];
 const LIMIT = 25;
@@ -200,13 +201,13 @@ function Documents() {
                       <Td className="max-w-sm">
                         <span className="line-clamp-1 text-sm">{d.title}</span>
                         <span className="flex flex-wrap gap-1 pt-1">
-                          {d.services.map((s) => <Badge key={s} tone="info">{s}</Badge>)}
+                          {d.services.map((s) => <Badge key={s}>{s}</Badge>)}
                           {d.tags.slice(0, 4).map((t) => <Badge key={t}>{t}</Badge>)}
                         </span>
                       </Td>
-                      <Td><Badge tone="accent">{d.source_type}</Badge></Td>
+                      <Td className="text-muted">{d.source_type}</Td>
                       <Td>
-                        <Badge tone={d.status === "indexed" ? "ok" : d.status === "failed" ? "bad" : "warn"} title={d.error ?? undefined}>{t(`kb.status.${d.status}` as MessageKey)}</Badge>
+                        <StatusText tone={d.status === "indexed" ? "ok" : d.status === "failed" ? "bad" : "warn"} title={d.error ?? undefined}>{t(`kb.status.${d.status}` as MessageKey)}</StatusText>
                       </Td>
                       <Td className="tabular-nums">{d.chunk_count}</Td>
                       <Td className="whitespace-nowrap text-xs text-muted">{formatBytes(d.size_bytes)}</Td>
@@ -259,12 +260,12 @@ function Documents() {
 }
 
 function Playground() {
-  const t = useT();
+  const { t, language } = useI18n();
   const [mode, setMode] = useState<"search" | "ask">("ask");
   const [text, setText] = useState("");
   const [sourceType, setSourceType] = useState("");
   const search = useMutation({ mutationFn: () => knowledge.search(text, { source_types: sourceType ? [sourceType] : [] }, 6) });
-  const ask = useMutation({ mutationFn: () => knowledge.ask(text) });
+  const ask = useMutation({ mutationFn: () => knowledge.ask(text, language) });
   const active = mode === "search" ? search : ask;
 
   function submit(event: FormEvent) {
@@ -325,7 +326,7 @@ function Hits({ hits }: { hits: SearchHit[] }) {
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="font-medium text-fg">{h.citation.title}</span>
             {h.citation.section && <span className="text-muted">{h.citation.section}</span>}
-            <Badge tone="accent">{h.source_type}</Badge>
+            <Badge>{h.source_type}</Badge>
             <span className="ml-auto tabular-nums text-muted">{t("kb.score", { n: h.citation.score.toFixed(3) })}</span>
           </div>
           <p className="line-clamp-4 whitespace-pre-wrap font-mono text-[11px] text-muted">{h.text}</p>

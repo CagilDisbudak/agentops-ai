@@ -114,7 +114,7 @@ describe("incident detail", () => {
     expect(screen.getByText("The payment-service connection pool is broken")).toBeInTheDocument();
     expect(screen.getByText("payment-service cannot connect to its database")).toBeInTheDocument();
     expect(screen.getByText("Likely")).toBeInTheDocument();
-    expect(screen.getByText("AI confidence 82%")).toBeInTheDocument();
+    expect(screen.getByText(/AI confidence 82%/)).toBeInTheDocument();
     expect(screen.getAllByText("Restart payment-service")[0]).toBeInTheDocument();
     expect(screen.getByText("Rebuild the pool")).toBeInTheDocument();
     // Awaiting approval, but no pending request any more: the incident is back with the team.
@@ -133,9 +133,40 @@ describe("incident detail", () => {
       url.pathname === "/api/v1/approvals" ? { items: [approval], total: 1, limit: 10, offset: 0 } : undefined,
     );
     renderAt("/incidents/i1");
-    expect(await screen.findByText("Your decision is needed")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Go to the decision" })).toBeInTheDocument();
+    // The approval card itself is the call to action: no separate status line or duplicate "proposed fix" card.
+    expect(await screen.findByText("Proposed by the AI agent")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+    expect(screen.queryByText("Your decision is needed")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Proposed fix" })).not.toBeInTheDocument();
+  });
+
+  it("shows the AI's text in Turkish when a translation exists, and the English original on request", async () => {
+    localStorage.setItem("agentops.lang", "tr");
+    const translated = {
+      ...incident,
+      status: "OPEN",
+      ai_analysis: {
+        ...incident.ai_analysis,
+        translations: {
+          tr: {
+            summary: "payment-service bağlantı havuzu bozuk",
+            primary_hypothesis: { title: "payment-service veritabanına bağlanamıyor", description: "Bağlantı reddedildi" },
+            alternative_hypotheses: [{ title: "Veritabanı sunucusu kapalı", description: "Diğer servisler de hata verirdi" }],
+            evidence: [{ relevance: "Bağlantı reddedildi" }],
+            recommended_next_steps: ["payment-service servisini yeniden başlatın"],
+          },
+        },
+      },
+    };
+    mockApi(...session("engineer"), (url) => (url.pathname === "/api/v1/incidents/i1" ? translated : undefined), ...routes);
+    renderAt("/incidents/i1");
+    expect(await screen.findByText("payment-service bağlantı havuzu bozuk")).toBeInTheDocument();
+    expect(screen.getByText("payment-service servisini yeniden başlatın")).toBeInTheDocument();
+    expect(screen.getByText("Otomatik çeviri")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Orijinalini göster" }));
+    expect(await screen.findByText("The payment-service connection pool is broken")).toBeInTheDocument();
+    expect(screen.getByText("Orijinal, İngilizce")).toBeInTheDocument();
+    localStorage.removeItem("agentops.lang");
   });
 
   it("hides write actions from viewers", async () => {
@@ -170,7 +201,7 @@ describe("languages", () => {
     localStorage.removeItem("agentops.lang");
   });
 
-  it("explains the home page in plain words when everything is fine", async () => {
+  it("sums up the home page in one line when everything is fine", async () => {
     mockApi(...session("viewer"), (url) =>
       url.pathname === "/api/v1/services"
         ? [{ name: "payment-service", display_name: "Payment Service", kind: "demo", status: "healthy", base_url: "", version: null,
@@ -178,9 +209,9 @@ describe("languages", () => {
         : undefined,
     );
     renderAt("/");
-    expect(await screen.findByText("Everything is running normally", {}, { timeout: 4000 })).toBeInTheDocument();
-    expect(screen.getByText("How AgentOps works")).toBeInTheDocument();
-    expect(screen.getByText("Payment Service")).toBeInTheDocument();
+    expect(await screen.findByText("All systems operational", {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByText("1 of 1 services healthy · no open incidents")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /payment-service/ })).toBeInTheDocument();
   });
 });
 

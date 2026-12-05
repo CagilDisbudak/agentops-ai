@@ -98,6 +98,8 @@ ignore = [
     "ASYNC109", # explicit timeout parameters are part of our public APIs
     "UP047",  # TypeVar generics kept for readability
 ]
+# Turkish text (dashboard translations, AI output templates) uses the dotless ı on purpose.
+allowed-confusables = ["ı"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S105", "S106", "S107", "S311", "PT011", "PT018", "E501", "ASYNC240"]

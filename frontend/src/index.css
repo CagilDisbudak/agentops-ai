@@ -1,105 +1,60 @@
 @import "tailwindcss";
 
+/* `dark:` follows the app theme (data-theme on <html>), not the operating system setting. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/*
+ * Visual system: a quiet, neutral operations tool. Grey surfaces separated by 1px borders, one dark primary
+ * colour for actions, a blue reserved for links and focus, and red / amber / green used only to show status.
+ * No gradients, glass or glow; motion only where it carries meaning.
+ */
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 
   /* Light theme (default). Text colours meet WCAG AA contrast on the surfaces. */
-  --color-surface-0: #f5f7fb;
-  --color-surface-1: #ffffff;
-  --color-surface-2: #eef1f8;
-  --color-surface-3: #e2e7f1;
-  --color-border: #e1e6ef;
-  --color-fg: #0b1324;
-  --color-muted: #536079;
-  --color-accent: #4f46e5;
-  --color-accent-strong: #4f46e5;
-  --color-brand-2: #0891b2;
+  --color-surface-0: #fafafa; /* page, sidebar, quiet fills */
+  --color-surface-1: #ffffff; /* panels, header, inputs */
+  --color-surface-2: #f4f4f5; /* hover, selected */
+  --color-surface-3: #e4e4e7; /* tracks, strong fills */
+  --color-border: #e4e4e7;
+  --color-fg: #18181b;
+  --color-muted: #6b6b74;
+  --color-primary: #18181b;
+  --color-primary-fg: #ffffff;
+  --color-accent: #1d4ed8; /* links and focus */
+  --color-accent-strong: #18181b;
 
-  --color-ok: #047857;
+  --color-ok: #15803d;
   --color-warn: #b45309;
   --color-bad: #dc2626;
-  --color-critical: #be123c;
-  --color-info: #1d4ed8;
+  --color-critical: #9f1239;
+  --color-info: #2563eb;
+}
 
-  --animate-fade-up: fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
-  --animate-pulse-ring: pulse-ring 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  --animate-float: float 6s ease-in-out infinite;
-  --animate-shimmer: shimmer 2.2s linear infinite;
-
-  @keyframes fade-up {
-    from {
-      opacity: 0;
-      transform: translateY(10px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
-  @keyframes pulse-ring {
-    0% {
-      transform: scale(0.85);
-      opacity: 0.55;
-    }
-    80%,
-    100% {
-      transform: scale(1.9);
-      opacity: 0;
-    }
-  }
-  @keyframes float {
-    0%,
-    100% {
-      transform: translateY(0);
-    }
-    50% {
-      transform: translateY(-6px);
-    }
-  }
-  @keyframes shimmer {
-    from {
-      background-position: -200% 0;
-    }
-    to {
-      background-position: 200% 0;
-    }
-  }
+:root {
+  color-scheme: light;
 }
 
 /* Dark theme */
 :root[data-theme="dark"] {
-  --color-surface-0: #060912;
-  --color-surface-1: #0c1220;
-  --color-surface-2: #121a2c;
-  --color-surface-3: #1a2440;
-  --color-border: #1f2b46;
-  --color-fg: #e8edf7;
-  --color-muted: #97a3ba;
-  --color-accent: #8b93ff;
-  --color-accent-strong: #6366f1;
-  --color-brand-2: #22d3ee;
-  --color-ok: #34d399;
+  --color-surface-0: #111113;
+  --color-surface-1: #0a0a0b;
+  --color-surface-2: #1c1c1f;
+  --color-surface-3: #2a2a2e;
+  --color-border: #26262a;
+  --color-fg: #f4f4f5;
+  --color-muted: #a1a1aa;
+  --color-primary: #f4f4f5;
+  --color-primary-fg: #0a0a0b;
+  --color-accent: #60a5fa;
+  --color-accent-strong: #f4f4f5;
+  --color-ok: #4ade80;
   --color-warn: #fbbf24;
   --color-bad: #f87171;
   --color-critical: #fb7185;
   --color-info: #60a5fa;
   color-scheme: dark;
-}
-
-:root {
-  color-scheme: light;
-  --glow-1: rgba(99, 102, 241, 0.1);
-  --glow-2: rgba(6, 182, 212, 0.08);
-  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.12);
-  --card-shadow-hover: 0 2px 4px rgba(15, 23, 42, 0.05), 0 18px 40px -16px rgba(79, 70, 229, 0.25);
-}
-
-:root[data-theme="dark"] {
-  --glow-1: rgba(99, 102, 241, 0.16);
-  --glow-2: rgba(34, 211, 238, 0.08);
-  --card-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 10px 30px -16px rgba(0, 0, 0, 0.7);
-  --card-shadow-hover: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 20px 50px -20px rgba(99, 102, 241, 0.45);
 }
 
 @layer base {
@@ -110,78 +65,20 @@
   }
   body {
     background-color: var(--color-surface-0);
-    background-image:
-      radial-gradient(60rem 30rem at 10% -10%, var(--glow-1), transparent 60%),
-      radial-gradient(50rem 26rem at 95% 0%, var(--glow-2), transparent 60%);
-    background-attachment: fixed;
     color: var(--color-fg);
-    font-size: 15px;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    font-size: 14px;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
   }
   ::selection {
-    background: color-mix(in oklab, var(--color-accent) 30%, transparent);
+    background: color-mix(in oklab, var(--color-accent) 25%, transparent);
   }
   * {
     scrollbar-color: var(--color-surface-3) transparent;
   }
-}
-
-@layer components {
-  /* Brand gradient text, e.g. headline numbers and the logo word mark. */
-  .text-gradient {
-    background: linear-gradient(120deg, var(--color-accent-strong), var(--color-brand-2));
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-  .bg-brand {
-    background-image: linear-gradient(135deg, var(--color-accent-strong), var(--color-brand-2));
-  }
-  /* A 1px gradient border around a card (the "AI" surfaces). */
-  .border-gradient {
-    border: 1px solid transparent;
-    background:
-      linear-gradient(var(--color-surface-1), var(--color-surface-1)) padding-box,
-      linear-gradient(135deg, color-mix(in oklab, var(--color-accent-strong) 70%, transparent), color-mix(in oklab, var(--color-brand-2) 70%, transparent)) border-box;
-  }
-  .glass {
-    background: color-mix(in oklab, var(--color-surface-1) 72%, transparent);
-    backdrop-filter: saturate(1.6) blur(14px);
-    -webkit-backdrop-filter: saturate(1.6) blur(14px);
-  }
-  .card-shadow {
-    box-shadow: var(--card-shadow);
-  }
-  .lift {
-    transition:
-      transform 0.2s ease,
-      box-shadow 0.2s ease,
-      border-color 0.2s ease;
-  }
-  .lift:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--card-shadow-hover);
-  }
-  /* Soft mesh used behind the hero and the sign-in illustration. */
-  .mesh {
-    background-image:
-      radial-gradient(28rem 16rem at 0% 0%, color-mix(in oklab, var(--color-accent-strong) 18%, transparent), transparent 70%),
-      radial-gradient(26rem 18rem at 100% 100%, color-mix(in oklab, var(--color-brand-2) 16%, transparent), transparent 70%);
-  }
-  .skeleton-shimmer {
-    background: linear-gradient(90deg, var(--color-surface-2) 25%, var(--color-surface-3) 50%, var(--color-surface-2) 75%);
-    background-size: 200% 100%;
-  }
-  /* Animated flow along dependency-graph edges. */
-  .flow-line {
-    stroke-dasharray: 4 6;
-    animation: flow 1.6s linear infinite;
-  }
-  @keyframes flow {
-    to {
-      stroke-dashoffset: -20;
-    }
+  :focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--color-accent) 60%, transparent);
+    outline-offset: 1px;
   }
 }
 

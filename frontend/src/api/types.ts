@@ -168,6 +168,16 @@ export interface RootCauseAnalysis {
   recommended_next_steps: string[];
   prompt_injection_detected?: boolean;
   run_id?: string;
+  /** The human-readable text in other dashboard languages, written by the agent after the investigation. */
+  translations?: Record<string, AnalysisTranslation>;
+}
+
+export interface AnalysisTranslation {
+  summary: string;
+  primary_hypothesis: { title: string; description: string };
+  alternative_hypotheses: { title: string; description: string }[];
+  evidence: { relevance: string }[];
+  recommended_next_steps: string[];
 }
 
 export interface ProposedAction {
@@ -184,6 +194,14 @@ export interface RemediationPlan {
   rollback_plan?: string;
   verification_steps?: string[];
   requires_approval?: boolean;
+  translations?: Record<string, PlanTranslation>;
+}
+
+export interface PlanTranslation {
+  summary: string;
+  actions: { rationale: string; expected_impact: string }[];
+  rollback_plan: string;
+  verification_steps: string[];
 }
 
 export interface Incident {
@@ -263,6 +281,7 @@ export interface Approval {
   parameters: Record<string, string | number | boolean>;
   reasoning: string;
   expected_impact: string;
+  translations?: Record<string, { reasoning: string; expected_impact: string }>;
   risk_level: "low" | "medium" | "high";
   evidence: { evidence_id?: string; relevance?: string }[];
   status: ApprovalStatus;

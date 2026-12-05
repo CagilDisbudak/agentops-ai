@@ -15,6 +15,7 @@ from redis.asyncio import Redis
 
 from agentops.agent.config import AgentSettings
 from agentops.agent.evidence import EvidenceRegistry, validate_plan
+from agentops.agent.localize import LocalizedText
 from agentops.agent.models import AgentRun
 from agentops.agent.reasoning import register
 from agentops.agent.runs import RunService
@@ -386,9 +387,30 @@ async def test_investigation_finds_the_root_cause_and_proposes_remediation(make_
     assert attached["analysis"]["run_id"] == str(run.id)
     assert attached["summary"].startswith("AI analysis")
 
+    # Turkish text stored next to the English original; facts (IDs, confidence, actions) are not duplicated.
+    turkish = attached["analysis"]["translations"]["tr"]
+    assert turkish["primary_hypothesis"]["title"] == "payment-service veritabanına bağlanamıyor"
+    assert "order-service" in turkish["summary"] and len(turkish["evidence"]) == len(analysis["evidence"])
+    assert set(turkish) == {
+        "summary",
+        "primary_hypothesis",
+        "alternative_hypotheses",
+        "evidence",
+        "recommended_next_steps",
+    }
+    plan_tr = attached["remediation"]["translations"]["tr"]
+    assert plan_tr["actions"][0]["expected_impact"].startswith("payment-service yeniden başlarken")
+    assert analysis["primary_hypothesis"]["title"] == "payment-service cannot connect to its database"
+
     # Execution timeline, token accounting, events.
     _, steps = await harness.runs.get(run.id)
-    nodes = [s.node for s in steps if s.kind == "node"]
+    [localize] = [s for s in steps if s.name == "localize"]
+    assert (localize.node, localize.status, localize.output) == (
+        "finalize",
+        "completed",
+        {"translated": ["tr"], "skipped": {}},
+    )
+    nodes = [s.node for s in steps if s.kind == "node" and s.name != "localize"]
     assert nodes == [
         "intake",
         "identify_services",
@@ -406,6 +428,32 @@ async def test_investigation_finds_the_root_cause_and_proposes_remediation(make_
     event_types = [e.event_type for e in harness.bus.envelopes(AGENT_EVENTS)]
     assert event_types[0] == "agent.run_started" and event_types[-1] == "agent.run_finished"
     assert "agent.analysis_completed" in event_types
+
+
+async def test_translation_that_changes_identifiers_is_dropped(make_harness: Any) -> None:
+    def unfaithful(context: ReasoningContext, *_: Any) -> LocalizedText:
+        text = LocalizedText.model_validate(context.data["text"])
+        return text.model_copy(update={"summary": text.summary.replace("payment-service", "the payment service")})
+
+    provider = mock_provider()
+    provider.register("localize", unfaithful)
+    harness: Harness = make_harness(provider)
+    run = await harness.investigate()
+    assert run.status == "completed"  # translation is optional: the English analysis is still attached
+    [attached] = harness.incidents.analyses
+    assert "translations" not in attached["analysis"] and "translations" not in attached["remediation"]
+    _, steps = await harness.runs.get(run.id)
+    [localize] = [s for s in steps if s.name == "localize"]
+    assert localize.status == "failed" and "payment-service" in localize.output["skipped"]["tr"]
+
+
+async def test_translation_can_be_switched_off(make_harness: Any) -> None:
+    harness: Harness = make_harness(output_languages="")
+    run = await harness.investigate()
+    [attached] = harness.incidents.analyses
+    assert run.status == "completed" and "translations" not in attached["analysis"]
+    _, steps = await harness.runs.get(run.id)
+    assert not [s for s in steps if s.name == "localize"]
 
 
 async def test_only_read_tools_are_offered_and_write_calls_are_refused(make_harness: Any) -> None:
