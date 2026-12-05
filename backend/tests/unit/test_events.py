@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 import pytest
+from aiokafka import TopicPartition
+from aiokafka.errors import CommitFailedError
 
 from agentops.common.backoff import NonRetryableError, backoff_delay, retry_async
 from agentops.common.events import (
     EventEnvelope,
     EventProcessor,
     InMemoryEventBus,
+    KafkaConsumerWorker,
     ProcessingOutcome,
     RetryPolicy,
 )
@@ -220,3 +225,94 @@ def test_consumer_worker_pauses_and_resumes_on_demand() -> None:
     failing = False
     worker._apply_pause(consumer)  # type: ignore[arg-type]
     assert not worker.paused and not consumer.paused
+
+
+# -- consumer loop resilience (a broker restart must not end consumption) ------------------------------------
+class FakeMessage:
+    def __init__(self, raw: bytes, offset: int) -> None:
+        self.key = b"k"
+        self.value = raw
+        self.offset = offset
+
+
+class LoopConsumer:
+    """Stands in for AIOKafkaConsumer: serves batches, then idles; can fail commits or fetches."""
+
+    def __init__(self, batches: list[dict], *, commit_failures: int = 0, fetch_error: Exception | None = None) -> None:
+        self.batches = batches
+        self.commit_failures = commit_failures
+        self.fetch_error = fetch_error
+        self.commits: list[int] = []
+        self.started = self.stopped = False
+
+    async def start(self) -> None:
+        self.started = True
+
+    async def stop(self) -> None:
+        self.stopped = True
+
+    def assignment(self) -> set[str]:
+        return set()
+
+    async def getmany(self, timeout_ms: int, max_records: int) -> dict:
+        if self.fetch_error is not None:
+            raise self.fetch_error
+        if self.batches:
+            return self.batches.pop(0)
+        await asyncio.sleep(0.005)
+        return {}
+
+    async def commit(self, offsets: dict) -> None:
+        if self.commit_failures:
+            self.commit_failures -= 1
+            raise CommitFailedError("rebalanced")
+        self.commits.extend(offsets.values())
+
+
+async def wait_until(predicate: Callable[[], bool], timeout: float = 2.0) -> None:
+    end = asyncio.get_running_loop().time() + timeout
+    while not predicate():
+        assert asyncio.get_running_loop().time() < end, "condition not reached"
+        await asyncio.sleep(0.005)
+
+
+def worker_with(consumers: list[LoopConsumer], handler: Recorder) -> KafkaConsumerWorker:
+    queue = list(consumers)
+    return KafkaConsumerWorker(
+        bootstrap_servers="unused:9092",
+        topics=[AUDIT_EVENTS],
+        group_id="g",
+        processor=make_processor(handler, InMemoryEventBus()),
+        consumer_factory=lambda: queue.pop(0),  # type: ignore[arg-type,return-value]
+        restart_delay_seconds=0.01,
+    )
+
+
+async def test_commit_rejected_by_rebalance_keeps_consuming_and_skips_the_redelivery() -> None:
+    tp = TopicPartition(AUDIT_EVENTS, 0)
+    first, second = envelope_bytes(), envelope_bytes()
+    # The first commit fails (group rebalanced); after the rebalance the broker redelivers message 0.
+    consumer = LoopConsumer(
+        [{tp: [FakeMessage(first, 0)]}, {tp: [FakeMessage(first, 0), FakeMessage(second, 1)]}],
+        commit_failures=1,
+    )
+    handler = Recorder()
+    worker = worker_with([consumer], handler)
+    await worker.start()
+    await wait_until(lambda: consumer.commits == [1, 2])
+    await worker.stop()
+    assert handler.calls == 2  # the redelivered message was recognised as a duplicate
+    assert worker.restarts == 0
+
+
+async def test_unexpected_error_restarts_the_consumer() -> None:
+    tp = TopicPartition(AUDIT_EVENTS, 0)
+    broken = LoopConsumer([], fetch_error=RuntimeError("connection reset"))
+    healthy = LoopConsumer([{tp: [FakeMessage(envelope_bytes(), 0)]}])
+    handler = Recorder()
+    worker = worker_with([broken, healthy], handler)
+    await worker.start()
+    await wait_until(lambda: healthy.commits == [1])
+    await worker.stop()
+    assert broken.stopped and worker.restarts == 1
+    assert handler.calls == 1

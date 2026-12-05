@@ -12,9 +12,10 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Any
 
 from aiokafka import AIOKafkaConsumer, TopicPartition
-from aiokafka.errors import KafkaError
+from aiokafka.errors import CommitFailedError, KafkaError
 from prometheus_client import Counter, Histogram
 from pydantic import ValidationError
 
@@ -40,6 +41,16 @@ HANDLER_DURATION = Histogram(
     "agentops_event_handler_duration_seconds",
     "Event handler duration",
     ["group", "topic"],
+)
+CONSUMER_RESTARTS = Counter(
+    "agentops_kafka_consumer_restarts_total",
+    "Consumer loops restarted after an unexpected error",
+    ["group"],
+)
+COMMIT_FAILURES = Counter(
+    "agentops_kafka_commit_failures_total",
+    "Offset commits rejected because the group rebalanced (messages are redelivered and deduplicated)",
+    ["group"],
 )
 
 
@@ -166,7 +177,12 @@ class EventProcessor:
 
 
 class KafkaConsumerWorker:
-    """Consumes topics with manual offset commits after each message is processed or dead-lettered."""
+    """Consumes topics with manual offset commits after each message is processed or dead-lettered.
+
+    The loop survives broker restarts: a commit rejected by a group rebalance is skipped (the message is
+    redelivered and recognised as a duplicate), and any other error restarts the consumer with backoff
+    instead of silently ending consumption while the service still looks healthy.
+    """
 
     def __init__(
         self,
@@ -179,6 +195,8 @@ class KafkaConsumerWorker:
         client_id: str | None = None,
         max_records: int = 100,
         pause_when: Callable[[], bool] | None = None,
+        consumer_factory: Callable[[], AIOKafkaConsumer] | None = None,
+        restart_delay_seconds: float = 1.0,
     ) -> None:
         self._pause_when = pause_when
         self.paused = False
@@ -189,32 +207,38 @@ class KafkaConsumerWorker:
         self._auto_offset_reset = auto_offset_reset
         self._client_id = client_id or group_id
         self._max_records = max_records
+        self._consumer_factory = consumer_factory or self._new_consumer
+        self._restart_delay = restart_delay_seconds
         self._consumer: AIOKafkaConsumer | None = None
         self._task: asyncio.Task[None] | None = None
         self._stopping = asyncio.Event()
         self.connected = False
+        self.restarts = 0
 
     async def start(self) -> None:
         self._task = asyncio.create_task(self._run(), name=f"kafka-consumer-{self._group_id}")
 
+    def _new_consumer(self) -> AIOKafkaConsumer:
+        return AIOKafkaConsumer(
+            *self._topics,
+            bootstrap_servers=self._bootstrap_servers,
+            group_id=self._group_id,
+            client_id=self._client_id,
+            enable_auto_commit=False,
+            auto_offset_reset=self._auto_offset_reset,
+        )
+
     async def _connect(self) -> AIOKafkaConsumer:
         attempt = 0
         while not self._stopping.is_set():
-            consumer = AIOKafkaConsumer(
-                *self._topics,
-                bootstrap_servers=self._bootstrap_servers,
-                group_id=self._group_id,
-                client_id=self._client_id,
-                enable_auto_commit=False,
-                auto_offset_reset=self._auto_offset_reset,
-            )
+            consumer = self._consumer_factory()
             try:
                 await consumer.start()
                 logger.info("kafka_consumer_started", group=self._group_id, topics=self._topics)
                 return consumer
             except (KafkaError, OSError) as exc:
                 await consumer.stop()
-                delay = backoff_delay(attempt, base=1.0, maximum=30.0)
+                delay = backoff_delay(attempt, base=self._restart_delay, maximum=30.0)
                 logger.warning(
                     "kafka_consumer_connect_failed",
                     group=self._group_id,
@@ -222,37 +246,73 @@ class KafkaConsumerWorker:
                     retry_in=round(delay, 2),
                 )
                 attempt += 1
-                try:
-                    await asyncio.wait_for(self._stopping.wait(), delay)
-                except TimeoutError:
-                    continue
+                if await self._stopped_within(delay):
+                    break
         raise asyncio.CancelledError
 
+    async def _stopped_within(self, seconds: float) -> bool:
+        try:
+            await asyncio.wait_for(self._stopping.wait(), seconds)
+        except TimeoutError:
+            return False
+        return True
+
     async def _run(self) -> None:
-        try:
-            self._consumer = await self._connect()
-        except asyncio.CancelledError:
-            return
-        self.connected = True
-        consumer = self._consumer
-        try:
-            while not self._stopping.is_set():
-                self._apply_pause(consumer)
-                batches = await consumer.getmany(timeout_ms=500, max_records=self._max_records)
-                for partition, messages in batches.items():
-                    for message in messages:
-                        key = message.key.decode() if message.key else None
-                        await self._processor.process(partition.topic, message.value, key=key)
-                        await consumer.commit(
-                            {TopicPartition(partition.topic, partition.partition): message.offset + 1}
-                        )
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("kafka_consumer_crashed", group=self._group_id)
-            raise
-        finally:
-            self.connected = False
+        failures = 0
+        while not self._stopping.is_set():
+            try:
+                self._consumer = await self._connect()
+            except asyncio.CancelledError:
+                return
+            self.connected = True
+            started = time.monotonic()
+            try:
+                await self._consume(self._consumer)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # A consumer that ran for a while starts over with a short delay.
+                failures = 0 if time.monotonic() - started > 60 else failures + 1
+                delay = backoff_delay(failures, base=self._restart_delay, maximum=30.0)
+                self.restarts += 1
+                CONSUMER_RESTARTS.labels(self._group_id).inc()
+                logger.exception("kafka_consumer_crashed", group=self._group_id, restart_in=round(delay, 2))
+                await self._discard_consumer()
+                if await self._stopped_within(delay):
+                    return
+            finally:
+                self.connected = False
+
+    async def _consume(self, consumer: AIOKafkaConsumer) -> None:
+        while not self._stopping.is_set():
+            self._apply_pause(consumer)
+            batches = await consumer.getmany(timeout_ms=500, max_records=self._max_records)
+            await self._handle_batches(consumer, batches)
+
+    async def _handle_batches(self, consumer: AIOKafkaConsumer, batches: dict[TopicPartition, list[Any]]) -> None:
+        for partition, messages in batches.items():
+            for message in messages:
+                key = message.key.decode() if message.key else None
+                await self._processor.process(partition.topic, message.value, key=key)
+                offsets = {TopicPartition(partition.topic, partition.partition): message.offset + 1}
+                try:
+                    await consumer.commit(offsets)
+                except CommitFailedError as exc:
+                    # The group rebalanced (e.g. the broker restarted). The message was already handled and marked
+                    # processed, so its redelivery is skipped as a duplicate. Drop the rest of this batch: after the
+                    # rebalance the next fetch starts again from the committed offsets.
+                    COMMIT_FAILURES.labels(self._group_id).inc()
+                    logger.warning("kafka_commit_failed_rebalance", group=self._group_id, error=str(exc)[:300])
+                    return
+
+    async def _discard_consumer(self) -> None:
+        consumer, self._consumer = self._consumer, None
+        self.paused = False
+        if consumer is not None:
+            try:
+                await consumer.stop()
+            except Exception:  # the broken consumer is being replaced anyway
+                logger.warning("kafka_consumer_stop_failed", group=self._group_id)
 
     def _apply_pause(self, consumer: AIOKafkaConsumer) -> None:
         """Pause fetching (while staying in the group) when ``pause_when`` says so; lag then grows."""
