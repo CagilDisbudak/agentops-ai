@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "AgentOps - AI-powered incident detection, investigation and resolution platform"
 requires-python = ">=3.12"
 license = "MIT"
-authors = [{ name = "AgentOps contributors" }]
+authors = [{ name = "Cagil Disbudak" }]
 dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
