@@ -19,6 +19,7 @@ from agentops.incidents.domain import (
     is_db_connection_error,
     metric_breach,
     normalize_message,
+    param_defaults,
     validate_params,
 )
 
@@ -81,6 +82,16 @@ class TestMetricBreach:
         assert metric_breach(rule, snapshot(error_rate=0.3, request_rate=2.0)) == (True, 0.3)
         assert metric_breach(rule, snapshot(error_rate=0.3, request_rate=0.01))[0] is False
         assert metric_breach(rule, snapshot(error_rate=0.01, request_rate=5.0))[0] is False
+
+    def test_latency_needs_enough_traffic(self) -> None:
+        rule = RULES["high_latency"]
+        assert metric_breach(rule, snapshot(latency_p95_ms=2500.0, request_rate=1.5)) == (True, 2500.0)
+        # One slow call on a quiet service (e.g. the MCP server executing an approved restart) is not a trend.
+        assert metric_breach(rule, snapshot(latency_p95_ms=1825.0, request_rate=0.2))[0] is False
+
+    def test_rules_stored_before_a_parameter_existed_get_its_default(self) -> None:
+        assert param_defaults(RuleKind.LATENCY) == {"consecutive": 2, "min_request_rate": 0.5}
+        assert param_defaults(RuleKind.DB_CONNECTION) == {}
 
     def test_missing_data_is_not_a_breach_or_recovery(self) -> None:
         assert metric_breach(RULES["high_cpu"], snapshot()) == (None, None)

@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentops.common.db import utcnow
 from agentops.contracts.events import IncidentStatus, Severity
-from agentops.incidents.domain import ACTIVE_STATUSES, RuleDefinition, RuleKind
+from agentops.incidents.domain import ACTIVE_STATUSES, RuleDefinition, RuleKind, param_defaults
 from agentops.incidents.models import (
     INCIDENT_NUMBER_SEQUENCE,
     DetectionRuleRecord,
@@ -179,7 +179,7 @@ def to_definition(record: DetectionRuleRecord) -> RuleDefinition:
         id=record.id,
         name=record.name,
         kind=RuleKind(record.kind),
-        params=dict(record.params),
+        params={**param_defaults(RuleKind(record.kind)), **record.params},
         severity=Severity(record.severity),
         enabled=record.enabled,
         cooldown_seconds=record.cooldown_seconds,

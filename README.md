@@ -6,7 +6,9 @@
 
 [English](README.md) · [Türkçe](README.tr.md)
 
-![AgentOps home page](docs/images/readme/home.png)
+![AgentOps demo: a service breaks, the AI finds the cause, a person approves the fix, the service recovers](docs/images/readme/demo.gif)
+
+<sub>A real run, recorded from the dashboard. Waiting periods are sped up (marked ⏩).</sub>
 
 </div>
 

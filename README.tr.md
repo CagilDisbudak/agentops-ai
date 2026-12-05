@@ -6,7 +6,9 @@
 
 [English](README.md) · [Türkçe](README.tr.md)
 
-![AgentOps ana sayfası](docs/images/readme/home-tr.png)
+![AgentOps demosu: bir servis bozulur, yapay zekâ nedeni bulur, bir insan düzeltmeyi onaylar, servis toparlanır](docs/images/readme/demo-tr.gif)
+
+<sub>Panelden kaydedilmiş gerçek bir çalışma. Bekleme süreleri hızlandırılmıştır (⏩ ile gösterilir).</sub>
 
 </div>
 

@@ -209,6 +209,8 @@ export const en = {
   "next.decide.action": "Go to the decision",
   "next.decideOther.title": "Waiting for an engineer's decision",
   "next.decideOther.body": "The AI proposed a fix. An engineer or administrator has to approve or reject it.",
+  "next.approved.title": "Fix approved",
+  "next.approved.body": "The approved fix is about to run. AgentOps then checks that the service has really recovered.",
   "next.handedBack.title": "Handed back to the team",
   "next.handedBack.body": "The proposed fix was rejected or expired. An engineer should take over.",
   "next.investigating.title": "The AI is investigating",

@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import type { Incident } from "@/api/types";
 import { layers } from "@/components/DependencyGraph";
+import { translate } from "@/i18n";
 import { formatBytes, formatDuration, formatPercent, humanize, timeAgo, timeUntil } from "@/lib/format";
 import { TRANSITIONS } from "@/lib/incidents";
+import { nextStep } from "@/lib/narrative";
 import { hasAll, P } from "@/lib/permissions";
 import { matches } from "@/pages/LogExplorerPage";
 
@@ -61,5 +64,16 @@ describe("live log filter", () => {
     expect(matches(entry, { q: "", service: "order-service", levels: [] })).toBe(false);
     expect(matches(entry, { q: "", service: "", levels: ["INFO"] })).toBe(false);
     expect(matches(entry, { q: "timeout", service: "", levels: [] })).toBe(false);
+  });
+});
+
+describe("next step", () => {
+  const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate("en", key, vars);
+  const waiting = { status: "AWAITING_APPROVAL", ai_analysis: null, resolution_summary: null } as unknown as Incident;
+  it("asks for a decision, reports an approved fix, or hands the incident back", () => {
+    expect(nextStep(waiting, t, { canDecide: true, hasPendingApproval: true }).action).toBe("decide");
+    // Approved but not yet executing: nobody has to act, and it was not rejected.
+    expect(nextStep(waiting, t, { canDecide: true, hasPendingApproval: false, fixApproved: true }).title).toBe("Fix approved");
+    expect(nextStep(waiting, t, { canDecide: true, hasPendingApproval: false }).title).toBe("Handed back to the team");
   });
 });

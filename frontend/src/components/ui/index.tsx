@@ -287,15 +287,16 @@ export function Dialog({ open, onClose, title, children, footer, wide }: {
   const t = useT();
   useEffect(() => {
     const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal?.();
-    if (!open && dialog.open) dialog.close?.();
+    if (!dialog || !open || dialog.open) return;
+    // Modal: dims the page, traps focus and keeps the rest of the page inert while the dialog is open.
+    // The `open` attribute must not be rendered by React, otherwise showModal() is never reached.
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
   }, [open]);
   if (!open) return null;
   return (
     <dialog
       ref={ref}
-      open
       onCancel={(e) => {
         e.preventDefault();
         onClose();

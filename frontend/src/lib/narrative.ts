@@ -62,9 +62,17 @@ export interface NextStep {
 }
 
 /** What is happening with an incident right now and who has to do what. */
-export function nextStep(incident: Incident, t: Translate, opts: { canDecide: boolean; hasPendingApproval: boolean }): NextStep {
+export function nextStep(
+  incident: Incident,
+  t: Translate,
+  opts: { canDecide: boolean; hasPendingApproval: boolean; fixApproved?: boolean },
+): NextStep {
   switch (incident.status) {
     case "AWAITING_APPROVAL":
+      // Between the approval and the start of the execution the incident still waits, but nobody has to act.
+      if (!opts.hasPendingApproval && opts.fixApproved) {
+        return { tone: "info", title: t("next.approved.title"), body: t("next.approved.body") };
+      }
       return opts.hasPendingApproval
         ? {
             tone: "warn",

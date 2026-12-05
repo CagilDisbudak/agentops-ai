@@ -122,6 +122,13 @@ class ErrorRateParams(ThresholdParams):
     min_request_rate: float = Field(default=0.1, ge=0, description="Ignore services with less traffic (req/s)")
 
 
+class LatencyParams(ThresholdParams):
+    threshold: float = Field(gt=0, description="p95 latency in milliseconds")
+    #: A p95 over a handful of requests is one slow call, not a trend: for example a low-traffic service whose
+    #: only slow request was an approved restart it was asked to perform.
+    min_request_rate: float = Field(default=0.5, ge=0, description="Ignore services with less traffic (req/s)")
+
+
 class ServiceDownParams(_Params):
     consecutive: int = Field(default=2, ge=1, le=20)
 
@@ -137,10 +144,15 @@ PARAMS_MODEL: dict[RuleKind, type[_Params]] = {
     RuleKind.DB_CONNECTION: LogWindowParams,
     RuleKind.CPU: ThresholdParams,
     RuleKind.MEMORY: ThresholdParams,
-    RuleKind.LATENCY: ThresholdParams,
+    RuleKind.LATENCY: LatencyParams,
     RuleKind.CONSUMER_LAG: ThresholdParams,
     RuleKind.REPEATED_EXCEPTIONS: LogWindowParams,
 }
+
+
+def param_defaults(kind: RuleKind) -> dict[str, Any]:
+    """Defaults of a rule kind's optional parameters (fills in rules stored before a parameter existed)."""
+    return {name: f.default for name, f in PARAMS_MODEL[kind].model_fields.items() if not f.is_required()}
 
 
 def validate_params(kind: RuleKind, params: dict[str, Any]) -> dict[str, Any]:
@@ -210,7 +222,7 @@ DEFAULT_RULES: tuple[RuleDefinition, ...] = (
         "high_latency",
         "Excessive response latency",
         RuleKind.LATENCY,
-        {"threshold": 1500.0, "consecutive": 2},
+        {"threshold": 1500.0, "consecutive": 2, "min_request_rate": 0.5},
         Severity.MEDIUM,
         description="p95 latency above the threshold (ms).",
     ),
@@ -287,7 +299,7 @@ def metric_breach(rule: RuleDefinition, snapshot: MetricsSnapshot) -> tuple[bool
         return None, None
     value = float(value)
     breached = value > float(rule.param("threshold"))
-    if rule.kind == RuleKind.ERROR_RATE:
+    if rule.kind in (RuleKind.ERROR_RATE, RuleKind.LATENCY):
         breached = breached and float(snapshot.request_rate or 0.0) >= float(rule.param("min_request_rate"))
     return breached, value
 

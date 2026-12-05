@@ -456,9 +456,11 @@ export default function IncidentDetailPage() {
   ]);
   const incident = useQuery({ queryKey: keys.incident(ref), queryFn: () => incidents.get(ref) });
   const incidentId = incident.data?.id;
-  const pending = useQuery({
-    queryKey: keys.approvals({ incident_id: incidentId, status: "pending" }),
-    queryFn: () => approvals.list({ incident_id: incidentId, status: "pending", limit: 10 }),
+  // Same query as the approvals panel (shared cache): pending ones are shown as decisions, and an approved one
+  // tells the page that the fix is about to run rather than handed back.
+  const approvalList = useQuery({
+    queryKey: keys.approvals({ incident_id: incidentId }),
+    queryFn: () => approvals.list({ incident_id: incidentId, limit: 50 }),
     enabled: !!incidentId,
   });
   const investigate = useMutation({
@@ -470,8 +472,13 @@ export default function IncidentDetailPage() {
   if (incident.error || !incident.data) return <ErrorState error={incident.error} onRetry={() => incident.refetch()} />;
   const i = incident.data;
   const transitions = TRANSITIONS[i.status];
-  const pendingApprovals = pending.data?.items ?? [];
-  const step = nextStep(i, t, { canDecide: can(P.approvalsDecide), hasPendingApproval: pendingApprovals.length > 0 });
+  const incidentApprovals = approvalList.data?.items ?? [];
+  const pendingApprovals = incidentApprovals.filter((a) => a.status === "pending");
+  const step = nextStep(i, t, {
+    canDecide: can(P.approvalsDecide),
+    hasPendingApproval: pendingApprovals.length > 0,
+    fixApproved: incidentApprovals.some((a) => a.status === "approved" || a.status === "executing"),
+  });
   const canInvestigate = can(P.agentRun) && i.status !== "RESOLVED" && i.status !== "INVESTIGATING";
   const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 

@@ -210,6 +210,8 @@ export const tr: Record<MessageKey, string> = {
   "next.decide.action": "Karara git",
   "next.decideOther.title": "Bir mühendisin kararı bekleniyor",
   "next.decideOther.body": "Yapay zekâ bir düzeltme önerdi. Bir mühendis veya yöneticinin onaylaması ya da reddetmesi gerekiyor.",
+  "next.approved.title": "Düzeltme onaylandı",
+  "next.approved.body": "Onaylanan düzeltme birazdan çalışacak. Ardından AgentOps servisin gerçekten toparlandığını kontrol edecek.",
   "next.handedBack.title": "Ekibe geri verildi",
   "next.handedBack.body": "Önerilen düzeltme reddedildi veya süresi doldu. Bir mühendisin devralması gerekiyor.",
   "next.investigating.title": "Yapay zekâ inceliyor",
