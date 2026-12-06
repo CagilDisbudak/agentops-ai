@@ -295,6 +295,17 @@ class TestReports:
             f"/api/v1/reports/{ref}/export", headers=tokens["viewer"], params={"version": 2}
         )
         assert exported.headers["content-type"].startswith("text/markdown")
+        turkish = await env.client.get(
+            f"/api/v1/reports/{ref}/export", headers=tokens["viewer"], params={"version": 2, "language": "tr"}
+        )
+        assert turkish.status_code == 200 and "-tr.md" in turkish.headers["content-disposition"]
+        for heading in ("## Özet", "## Nasıl çözüldü", "## Sonuç", "## Kök neden analizi", "## Zaman çizelgesi"):
+            assert heading in turkish.text
+        assert "Elle çözüldü: Restarted payment-service" in turkish.text
+        pdf = await env.client.get(
+            f"/api/v1/reports/{ref}/export", headers=tokens["viewer"], params={"format": "pdf", "language": "tr"}
+        )
+        assert pdf.headers["content-type"] == "application/pdf" and pdf.content.startswith(b"%PDF")
         assert 'filename="INC-' in exported.headers["content-disposition"] and exported.text == markdown
         pdf = await env.client.get(f"/api/v1/reports/{ref}/export", headers=tokens["viewer"], params={"format": "pdf"})
         assert pdf.status_code == 200 and pdf.headers["content-type"] == "application/pdf"

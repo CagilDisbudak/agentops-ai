@@ -12,6 +12,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable --extra incidents
 
 FROM python:3.12-slim AS runtime
+# A Unicode font for PDF reports in languages beyond Latin-1 (Turkish ğ, ş, ı).
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 agentops && useradd --system --uid 10001 --gid agentops --home /app agentops
 WORKDIR /app
 COPY --from=builder --chown=agentops:agentops /app/.venv /app/.venv

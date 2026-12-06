@@ -345,6 +345,10 @@ class ReportService:
         )
         return list(rows.scalars())
 
+    async def analysis(self, reference: str) -> dict[str, Any] | None:
+        """The incident's current AI analysis (with its translations), for reports in another language."""
+        return (await self._incidents.resolve(reference)).ai_analysis
+
     async def get(self, reference: str, version: int | None = None) -> IncidentReport:
         reports = await self.versions(reference)
         for report in reports:
@@ -495,4 +499,89 @@ def render_pdf(report: dict[str, Any], *, version: int, generated_at: datetime, 
         (38, 32, 30, 80),
         size=8,
     )
+    return bytes(pdf.output())
+
+
+# -- the report in another language (Markdown and PDF downloads) --------------------------------------------------
+#: Unicode fonts looked up for PDFs in languages beyond Latin-1 (Turkish ğ, ş, ı). The incident-service image installs
+#: DejaVu; without it the text falls back to the core font with those letters written in their closest Latin form.
+UNICODE_FONTS = (
+    ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+    ("/usr/share/fonts/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"),
+)
+_TURKISH_TO_LATIN = str.maketrans({"ğ": "g", "Ğ": "G", "ş": "s", "Ş": "S", "ı": "i", "İ": "I", "â": "a"})
+
+
+def render_markdown_view(v: dict[str, Any]) -> str:
+    lines = [f"# {md(v['title'], 300)}", "", f"*{md(v['meta'], 400)}*", "", "| Alan | Değer |", "|---|---|"]
+    lines += [f"| {md(label)} | {md(value, 300)} |" for label, value in v["fields"]]
+    for heading, kind, content in v["sections"]:
+        lines += ["", f"## {heading}", ""]
+        lines += [md(content, 3000)] if kind == "paragraph" else [f"- {md(item, 1000)}" for item in content]
+    lines += ["", "## Zaman çizelgesi", "", "| Zaman | Olay | Kim | Ayrıntı |", "|---|---|---|---|"]
+    lines += [f"| {md(a)} | {md(b)} | {md(c, 100)} | {md(d, 300)} |" for a, b, c, d in v["timeline"]]
+    return "\n".join(lines) + "\n"
+
+
+def render_pdf_view(v: dict[str, Any], *, fonts: tuple[tuple[str, str], ...] = UNICODE_FONTS) -> bytes:
+    import os
+
+    from fpdf import FPDF
+    from fpdf.enums import WrapMode, XPos, YPos
+
+    pdf = FPDF(format="A4")
+    font = next(((regular, bold) for regular, bold in fonts if os.path.exists(regular) and os.path.exists(bold)), None)
+    if font:
+        pdf.add_font("Report", "", font[0])
+        pdf.add_font("Report", "B", font[1])
+        pdf.add_font("Report", "I", font[0])
+        family = "Report"
+
+        def text(value: Any, limit: int = 2000) -> str:
+            plain = " ".join(str(value if value is not None else "").split())
+            return plain if len(plain) <= limit else plain[: limit - 1] + "…"
+    else:
+        family = "Helvetica"
+
+        def text(value: Any, limit: int = 2000) -> str:
+            return _pdf_text(str(value if value is not None else "").translate(_TURKISH_TO_LATIN), limit)
+
+    pdf.set_title(text(v["title"]))
+    pdf.set_author("AgentOps")
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_page()
+
+    def paragraph(value: Any, limit: int = 3000) -> None:
+        pdf.multi_cell(0, 5, text(value, limit), align="L", new_x=XPos.LMARGIN, new_y=YPos.NEXT, wrapmode=WrapMode.WORD)
+
+    def table(rows: list[list[Any]], widths: tuple[int, ...], size: int = 9) -> None:
+        pdf.set_font(family, "", size)
+        with pdf.table(col_widths=widths, text_align="LEFT", wrapmode=WrapMode.WORD) as grid:
+            for row in rows:
+                cells = grid.row()
+                for value in row:
+                    cells.cell(text(value, 400))
+        pdf.set_font(family, "", 10)
+
+    pdf.set_font(family, "B", 16)
+    pdf.multi_cell(0, 8, text(v["title"], 300), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font(family, "I", 9)
+    paragraph(v["meta"])
+    pdf.set_font(family, "", 10)
+    pdf.ln(2)
+    table([["Alan", "Değer"], *[[label, value] for label, value in v["fields"]]], (40, 140))
+    for heading, kind, content in v["sections"]:
+        pdf.ln(3)
+        pdf.set_font(family, "B", 13)
+        pdf.multi_cell(0, 7, text(heading), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.set_font(family, "", 10)
+        if kind == "paragraph":
+            paragraph(content)
+        else:
+            for item in content:
+                paragraph(f"- {item}", 1000)
+    pdf.ln(3)
+    pdf.set_font(family, "B", 13)
+    pdf.multi_cell(0, 7, text("Zaman çizelgesi"), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    table([["Zaman", "Olay", "Kim", "Ayrıntı"], *v["timeline"]], (38, 38, 34, 70))
     return bytes(pdf.output())

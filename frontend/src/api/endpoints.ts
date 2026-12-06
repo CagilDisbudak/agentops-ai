@@ -137,8 +137,9 @@ export const reports = {
   latest: (ref: string) => api.get<Report>(`${V1}/reports/${ref}`),
   versions: (ref: string) => api.get<ReportVersion[]>(`${V1}/reports/${ref}/versions`),
   generate: (ref: string) => api.post<Report>(`${V1}/reports/${ref}`),
-  export: (ref: string, key: string, format: "md" | "pdf", version?: number) =>
-    download(`${V1}/reports/${ref}/export`, { format, version }, `${key}-report${version ? `-v${version}` : ""}.${format}`),
+  /** `language`: "en" downloads the stored English record, "tr" the report written in Turkish. */
+  export: (ref: string, key: string, format: "md" | "pdf", language: "en" | "tr" = "en", version?: number) =>
+    download(`${V1}/reports/${ref}/export`, { format, version, language }, `${key}-report${version ? `-v${version}` : ""}${language === "en" ? "" : `-${language}`}.${format}`),
 };
 
 export const agent = {

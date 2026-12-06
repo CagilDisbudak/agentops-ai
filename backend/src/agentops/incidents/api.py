@@ -14,9 +14,10 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, computed_fiel
 from agentops.common.security.principal import Principal, require_permissions
 from agentops.common.security.rbac import Permission
 from agentops.contracts.events import ApprovalStatus, IncidentStatus, RiskLevel, Severity
+from agentops.incidents import report_tr
 from agentops.incidents.approvals import ApprovalService
 from agentops.incidents.domain import RuleDefinition, incident_key
-from agentops.incidents.reports import ReportService, render_pdf
+from agentops.incidents.reports import ReportService, render_markdown_view, render_pdf, render_pdf_view
 from agentops.incidents.repository import IncidentFilter
 from agentops.incidents.service import IncidentService, RuleService
 from agentops.llm.languages import LANGUAGE_NAMES
@@ -558,11 +559,24 @@ async def export_report(
     service: ReportDep,
     format_: Literal["md", "pdf"] = Query("md", alias="format"),
     version: int | None = Query(None, ge=1),
+    language: Literal["en", "tr"] = Query("en", description="en: the stored English record; tr: written in Turkish"),
     _: Principal = ReadIncidents,
 ) -> Response:
     report = await service.get(reference, version)
     key = report.structured.get("key", "incident")
-    disposition = {"Content-Disposition": f'attachment; filename="{key}-report-v{report.version}.{format_}"'}
+    suffix = "" if language == "en" else f"-{language}"
+    disposition = {"Content-Disposition": f'attachment; filename="{key}-report-v{report.version}{suffix}.{format_}"'}
+    if language == "tr":
+        localized = report_tr.view(
+            report.structured,
+            await service.analysis(reference),
+            version=report.version,
+            generated_at=report.generated_at,
+            generated_by=report.generated_by,
+        )
+        if format_ == "pdf":
+            return Response(render_pdf_view(localized), media_type="application/pdf", headers=disposition)
+        return Response(render_markdown_view(localized), media_type="text/markdown; charset=utf-8", headers=disposition)
     if format_ == "pdf":
         content = render_pdf(
             report.structured,

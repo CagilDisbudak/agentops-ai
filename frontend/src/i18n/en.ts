@@ -777,7 +777,6 @@ export const en = {
   "incident.fix.notApplied": "This fix was not applied.",
   "time.underSecond": "<1s",
   "report.fix": "How it was fixed",
-  "report.englishNote": "Downloads and the full report are the English record.",
   "report.text.summary": "{severity} incident affecting {services}, {detection} on {at}.",
   "report.text.byRule": "detected by the rule “{rule}”",
   "report.text.manual": "reported manually",
@@ -879,6 +878,18 @@ export const en = {
   "solution.closed": "Incident closed",
   "solution.took": "solved in {duration}",
   "notif.openedBody.one": "{severity} incident affecting {services} ({detection}).",
+  "login.hero.eyebrow": "AI incident response",
+  "login.hero.title": "When a service breaks, it finds out why and fixes it — once you say yes.",
+  "login.hero.body": "AgentOps watches your services, explains problems in plain words and applies a fix only after a person approves it.",
+  "login.step.detect": "Detects",
+  "login.step.detect.body": "Logs, measurements and health checks, around the clock.",
+  "login.step.explain": "Explains",
+  "login.step.explain.body": "The likely cause, with the evidence behind it.",
+  "login.step.approve": "You decide",
+  "login.step.approve.body": "Nothing changes until a person approves the fix.",
+  "login.step.verify": "Verifies",
+  "login.step.verify.body": "Checks that the service really recovered, then writes the report.",
+  "login.footer": "English and Turkish · dark and light",
 } as const;
 
 export type MessageKey = keyof typeof en;

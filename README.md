@@ -151,8 +151,8 @@ The *Decisions* page lists every fix the AI wants to apply.
 ![Decisions](docs/images/readme/decisions.png)
 
 The incident report is written from recorded facts only: a summary, **how it was fixed** (which action ran, who
-approved it, when, and the verified recovery), the outcome and how to prevent it. It is shown in the language you
-choose; the Markdown and PDF downloads are the English record.
+approved it, when, and the verified recovery), the outcome and how to prevent it. It is shown, and downloaded as
+Markdown or PDF, in the language you choose.
 
 ![Incident report, switching between English and Turkish](docs/images/readme/tour-report.gif)
 

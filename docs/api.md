@@ -83,7 +83,7 @@ Legend — **Perm** column lists the required permission (see RBAC matrix below)
 | POST | `/reports/{ref}` | `incidents:write` | generate a new report version from stored facts (incident, timeline, evidence, AI analysis, approvals) → `201`; a version is also generated automatically whenever an incident is resolved |
 | GET | `/reports/{ref}` | `incidents:read` | latest report: `content_markdown` + `structured` (executive summary, timeline, affected services, root cause, evidence, remediation, outcome, preventive recommendations) |
 | GET | `/reports/{ref}/versions` | `incidents:read` | report versions, newest first |
-| GET | `/reports/{ref}/export?format=md\|pdf&version=` | `incidents:read` | download as Markdown or PDF (PDF uses the core PDF fonts: Latin-1; other characters become `?`) |
+| GET | `/reports/{ref}/export?format=md\|pdf&version=&language=en\|tr` | `incidents:read` | download as Markdown or PDF; `en` is the stored English record, `tr` is written in Turkish from the same facts (the PDF uses DejaVu when installed, as in the incident-service image) |
 | GET | `/rules`, `/rules/{id}` | `incidents:read` | detection rules (8 seeded defaults) |
 | PUT | `/rules/{id}` | `settings:write` | `{params?, severity?, enabled?, cooldown_seconds?}`; params validated per rule kind (audited) |
 

@@ -53,7 +53,8 @@ frontend/
   summary is translated from its fixed shape (`resolutionText`).
   The incident report is shown the same way (`lib/report.ts`): summary, how it was fixed (each decision and execution,
   the verified recovery) and outcome are written from the report's structured facts, the root cause and
-  recommendations come from the analysis translation; the Markdown and PDF downloads stay the English record.
+  recommendations come from the analysis translation. Downloads follow the UI language: the incident service writes
+  the Turkish Markdown and PDF from the same facts (`report_tr.py`), with a Unicode font for the PDF.
   Notifications (`lib/notifications.ts`) and the evidence summaries of the detector and the evidence collector
   (`evidenceText`) are read back from their fixed English templates the same way. Texts the server sends for its own
   catalogue (detection rule descriptions, MCP tool descriptions, workflow stage names) have keys in the catalogs

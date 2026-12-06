@@ -543,7 +543,8 @@ function ReportPanel({ incident }: { incident: Incident }) {
     mutationFn: () => reports.generate(incident.id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.report(incident.id) }),
   });
-  const exporting = useMutation({ mutationFn: (format: "md" | "pdf") => reports.export(incident.id, incident.key, format) });
+  // Downloads follow the UI language, like the report on screen.
+  const exporting = useMutation({ mutationFn: (format: "md" | "pdf") => reports.export(incident.id, incident.key, format, language === "tr" ? "tr" : "en") });
   const missing = report.error && (report.error as { status?: number }).status === 404;
   const text = report.data ? reportText((report.data.structured ?? {}) as ReportFacts, incident, t, language) : null;
   return (
@@ -595,7 +596,6 @@ function ReportPanel({ incident }: { incident: Incident }) {
                 {text.prevention.length === 0 && <li className="text-muted">{t("report.noneRecorded")}</li>}
               </ul>
             </Section>
-            {language !== "en" && <p className="text-xs text-muted">{t("report.englishNote")}</p>}
             <details className="group text-[13px]">
               <summary className="flex cursor-pointer list-none items-center gap-1 text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
                 <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden />

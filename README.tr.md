@@ -181,7 +181,7 @@ Olay raporu yalnızca kayıtlı gerçeklerden yazılır:
 - sonuç;
 - tekrarlanmaması için öneriler.
 
-Rapor seçtiğiniz dilde gösterilir. Markdown ve PDF dosyaları İngilizce kayıttır.
+Rapor seçtiğiniz dilde gösterilir ve Markdown ya da PDF olarak o dilde indirilir.
 
 ![Olay raporu, Türkçe ile İngilizce arasında geçiş](docs/images/readme/tour-report-tr.gif)
 
