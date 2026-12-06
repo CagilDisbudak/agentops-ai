@@ -53,6 +53,12 @@ export function formatDayTime(date: Date): string {
   return new Intl.DateTimeFormat(LOCALES[language], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
+/** A percentage already written as text ("49.1%"), the way the language writes it: "49.1%" / "%49,1". */
+export function percentText(raw: string): string {
+  const value = raw.replace("%", "");
+  return language === "tr" ? `%${value.replace(".", ",")}` : `${value}%`;
+}
+
 /** A percentage written the way the language writes it: "95%" / "%95". */
 export function formatPercentWhole(value: number): string {
   return language === "tr" ? `%${value}` : `${value}%`;

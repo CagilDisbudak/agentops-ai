@@ -41,7 +41,7 @@ import { formatDateTime, formatDuration, formatPercentWhole, formatSpan, formatT
 import { localizeAnalysis, localizePlan } from "@/lib/localize";
 import { TRANSITIONS } from "@/lib/incidents";
 import { type ReportFacts, reportText } from "@/lib/report";
-import { actionSentence, actorName, confidenceWords, evidenceCard, evidenceText, eventText, groupEvidence, incidentSteps, incidentTitle, nextStep, resolutionText, riskWords, ruleName, stageIndex, STATUS_KEYS } from "@/lib/narrative";
+import { actionSentence, actorName, confidenceWords, evidenceCard, evidenceText, eventText, groupEvidence, incidentDescription, incidentSteps, incidentTitle, nextStep, resolutionText, riskWords, ruleName, stageIndex, STATUS_KEYS } from "@/lib/narrative";
 import { P } from "@/lib/permissions";
 import { groupPhases, milestones, type Phase, type PhaseGroup, secondsBetween, SIGNAL_EVENTS } from "@/lib/story";
 
@@ -87,7 +87,7 @@ function Analysis({ incident, language, onInvestigate, investigating, translatio
         <CardHeader title={t("incident.analysis.title")} />
         <div className="space-y-4 p-4">
           <Section title={t("incident.whatHappened")}>
-            <p>{incident.description || incidentTitle(incident.title, t)}</p>
+            <p>{incident.description ? incidentDescription(incident.description, t) : incidentTitle(incident.title, t)}</p>
           </Section>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-surface-0 px-3 py-2.5">
             <p className="flex items-center gap-2 text-[13px] text-muted">

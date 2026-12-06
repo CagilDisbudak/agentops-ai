@@ -6,7 +6,7 @@ import { translate } from "@/i18n";
 import { formatBytes, formatDuration, formatPercent, formatSpan, humanize, setFormatLanguage, timeAgo, timeUntil } from "@/lib/format";
 import { TRANSITIONS } from "@/lib/incidents";
 import { localizeAnalysis, localizeApproval, localizePlan } from "@/lib/localize";
-import { actorName, evidenceCard, evidenceText, eventText, incidentTitle, nextStep, resolutionText, ruleName } from "@/lib/narrative";
+import { actorName, evidenceCard, evidenceText, eventText, incidentDescription, incidentTitle, nextStep, resolutionText, ruleName } from "@/lib/narrative";
 import { notificationText } from "@/lib/notifications";
 import { hasAll, P } from "@/lib/permissions";
 import { type ReportFacts, reportText } from "@/lib/report";
@@ -276,6 +276,9 @@ describe("notifications and evidence texts in the reader's language", () => {
   it("translates the detector's and the collector's evidence summaries", () => {
     expect(evidenceText("Excessive response latency: 2297.8 ms (threshold 1500.0 ms, 2 consecutive checks)", tr)).toBe("Aşırı yanıt gecikmesi: 2297.8 ms (eşik 1500.0 ms, art arda 2 kontrol)");
     expect(evidenceText("order-service status=healthy", tr)).toBe("order-service durumu: Çalışıyor");
+    expect(incidentDescription("Readiness probe failed for 2 consecutive checks.", tr)).toBe("Hazırlık kontrolü art arda 2 kez başarısız oldu.");
+    expect(incidentDescription("3 database connection errors within 60s.", tr)).toBe("60 saniye içinde 3 veritabanı bağlantı hatası.");
+    expect(incidentDescription("Checkout is broken for some users", tr)).toBe("Checkout is broken for some users");
     setFormatLanguage("tr");
     const series = evidenceText("latency_p95_ms for order-service: latest=1e+04 max=1e+04", tr);
     setFormatLanguage("en");

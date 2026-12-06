@@ -890,6 +890,14 @@ export const en = {
   "login.step.verify": "Verifies",
   "login.step.verify.body": "Checks that the service really recovered, then writes the report.",
   "login.footer": "English and Turkish · dark and light",
+  "desc.errorRate": "5xx error rate {value} exceeded {threshold} for {n} consecutive checks.",
+  "desc.down": "Readiness probe failed for {n} consecutive checks.",
+  "desc.db": "{count} database connection errors within {window}s.",
+  "desc.cpu": "CPU {value} above {threshold} for {n} consecutive checks.",
+  "desc.memory": "Resident memory {value} MB above {threshold} MB for {n} consecutive checks.",
+  "desc.latency": "p95 latency {value} ms above {threshold} ms for {n} consecutive checks.",
+  "desc.lag": "Consumer is {value} messages behind (threshold {threshold}).",
+  "desc.repeated": "{count} occurrences within {window}s: {message}",
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -891,4 +891,12 @@ export const tr: Record<MessageKey, string> = {
   "login.step.verify": "Doğrular",
   "login.step.verify.body": "Servisin gerçekten toparlandığını kontrol eder, raporu yazar.",
   "login.footer": "Türkçe ve İngilizce · koyu ve açık tema",
+  "desc.errorRate": "5xx hata oranı art arda {n} kontrolde {value} ile {threshold} eşiğini aştı.",
+  "desc.down": "Hazırlık kontrolü art arda {n} kez başarısız oldu.",
+  "desc.db": "{window} saniye içinde {count} veritabanı bağlantı hatası.",
+  "desc.cpu": "CPU art arda {n} kontrolde {value} ile {threshold} eşiğinin üstünde.",
+  "desc.memory": "Bellek art arda {n} kontrolde {value} MB ile {threshold} MB eşiğinin üstünde.",
+  "desc.latency": "p95 yanıt süresi art arda {n} kontrolde {value} ms ile {threshold} ms eşiğinin üstünde.",
+  "desc.lag": "Tüketici {value} mesaj geride (eşik {threshold}).",
+  "desc.repeated": "{window} saniye içinde {count} kez: {message}",
 };

@@ -136,14 +136,21 @@ recommended next steps. The timeline, evidence IDs and raw data are in the tabs 
 ![Incident page: where the time went, the analysis and the timeline](docs/images/readme/tour-incident.gif)
 
 ### Deciding
-Approving explains exactly what the approval allows: this one action, once, followed by a recovery check. A resolved
-incident shows the total time from detection to verified recovery and where that time went (AI analysis, human
-decision, fix, verification), with the report one click away.
+Approving explains exactly what the approval allows: this one action, once, followed by a recovery check.
 
-<p>
-  <img src="docs/images/readme/approve-dialog.png" alt="Approve dialog" width="49%">
-  <img src="docs/images/readme/incident-resolved.png" alt="Resolved incident" width="49%">
-</p>
+![Approve dialog](docs/images/readme/approve-dialog.png)
+
+A resolved incident opens with **How it was solved**: the problem the AI found, what was done (which action, who
+approved it, when, the result) and the verified recovery, under the total time from detection to recovery and where
+that time went (AI analysis, human decision, fix, verification). The report is one click away.
+
+![Resolved incident: how it was solved](docs/images/readme/incident-resolved.png)
+
+### Notifications
+Every incident, decision and fix also lands in the bell, written in the language you use; each notification opens its
+incident. The same events can go to webhooks, Slack or email.
+
+![Notifications](docs/images/readme/tour-notifications.gif)
 
 ### Decisions, report and AI activity
 The *Decisions* page lists every fix the AI wants to apply.
@@ -184,6 +191,11 @@ and the AI provider.
 </p>
 
 ### Look and feel
+A sign-in page that says what AgentOps does; in the demo stack the form comes filled in with the demo admin, so
+signing in is one Enter.
+
+![Signing in](docs/images/readme/tour-login.gif)
+
 English or Turkish, dark or light, switched from the header; and a ⌘K quick search that jumps to any page or incident
 from the keyboard.
 

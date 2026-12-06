@@ -3,7 +3,7 @@ import { Brain, ChevronDown, ChevronRight, CircleDot, Wrench } from "lucide-reac
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
-import { agent, keys } from "@/api/endpoints";
+import { agent, incidents, keys } from "@/api/endpoints";
 import type { AgentRunDetail, AgentStep } from "@/api/types";
 import { RunStatusBadge } from "@/components/badges";
 import { Badge, Card, CardHeader, EmptyState, KeyValue, PageHeader, Pagination, QueryView, Select, Skeleton } from "@/components/ui";
@@ -72,6 +72,9 @@ function StepRow({ step }: { step: AgentStep }) {
 function RunDetail({ run }: { run: AgentRunDetail }) {
   const { t, language } = useI18n();
   const result = run.result ?? {};
+  // The translation is stored with the incident's analysis; use it when the run produced that same analysis.
+  const incident = useQuery({ queryKey: keys.incident(run.incident_id), queryFn: () => incidents.get(run.incident_id), enabled: language !== "en" && !!result.analysis });
+  const analysisSource = result.analysis && incident.data?.ai_analysis?.summary === result.analysis.summary ? incident.data.ai_analysis : result.analysis;
   return (
     <div className="space-y-4">
       <Card>
@@ -99,7 +102,7 @@ function RunDetail({ run }: { run: AgentRunDetail }) {
               <p><span className="text-muted">{t("runs.outcome")} </span>{OUTCOMES.includes(result.outcome) ? t(`runs.outcome.${result.outcome}` as MessageKey) : humanize(result.outcome)}</p>
             )}
             {result.analysis && (
-              <p><span className="text-muted">{t("runs.rootCause")} </span>{localizeAnalysis(result.analysis, language).value.primary_hypothesis.title} ({formatPercentWhole(Math.round(result.analysis.confidence * 100))})</p>
+              <p><span className="text-muted">{t("runs.rootCause")} </span>{localizeAnalysis(analysisSource ?? result.analysis, language).value.primary_hypothesis.title} ({formatPercentWhole(Math.round(result.analysis.confidence * 100))})</p>
             )}
             {(result.approvals ?? []).map((a) => (
               <p key={a.id} className="text-xs">

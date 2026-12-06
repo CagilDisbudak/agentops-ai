@@ -162,13 +162,25 @@ Zaman çizelgesi, kanıt kimlikleri ve ham veriler alttaki sekmelerdedir.
 
 ### Karar vermek
 Onay penceresi, onayın tam olarak neye izin verdiğini açıklar: yalnızca bu işleme, bir kez; ardından toparlanma
-kontrol edilir. Çözülmüş bir olay, tespitten doğrulanmış toparlanmaya kadar geçen toplam süreyi ve bu sürenin nereye
-gittiğini gösterir (yapay zekâ analizi, insan kararı, düzeltme, doğrulama). Rapor bir tık uzaktadır.
+kontrol edilir.
 
-<p>
-  <img src="docs/images/readme/approve-dialog.png" alt="Onay penceresi" width="49%">
-  <img src="docs/images/readme/incident-resolved.png" alt="Çözülmüş olay" width="49%">
-</p>
+![Onay penceresi](docs/images/readme/approve-dialog.png)
+
+Çözülmüş bir olay **Nasıl çözüldü** kartıyla açılır:
+- yapay zekânın bulduğu sorun;
+- yapılan işlem: hangi işlem, kim ne zaman onayladı, sonucu;
+- doğrulanan toparlanma.
+
+Kartın üstünde tespitten toparlanmaya kadar geçen toplam süre ve bu sürenin nereye gittiği görünür (yapay zekâ analizi,
+insan kararı, düzeltme, doğrulama). Rapor bir tık uzaktadır.
+
+![Çözülmüş olay: nasıl çözüldü](docs/images/readme/incident-resolved-tr.png)
+
+### Bildirimler
+Her olay, karar ve düzeltme zil simgesine de düşer; kullandığınız dilde yazılır ve her bildirim kendi olayını açar.
+Aynı olaylar webhook, Slack ya da e-posta ile de gönderilebilir.
+
+![Bildirimler](docs/images/readme/tour-notifications-tr.gif)
 
 ### Kararlar, rapor ve yapay zekâ etkinliği
 *Kararlar* sayfası, yapay zekânın uygulamak istediği tüm düzeltmeleri listeler.
@@ -221,6 +233,11 @@ AgentOps'un tepkisini izleyebilirsiniz. Seçilebilecek arızalar:
 </p>
 
 ### Görünüm
+Giriş sayfası AgentOps'un ne yaptığını anlatır. Demo yığınında form demo admin hesabıyla dolu gelir; oturum açmak için
+tek Enter yeter.
+
+![Giriş](docs/images/readme/tour-login-tr.gif)
+
 - Üst çubuktan Türkçe ya da İngilizce, koyu ya da açık tema seçilir.
 - ⌘K hızlı arama, klavyeden herhangi bir sayfaya veya olaya atlar.
 

@@ -55,6 +55,7 @@ import {
   approvalSentence,
   evidenceCard,
   eventText,
+  incidentDescription,
   incidentTitle,
   nextStep,
   resolutionText,
@@ -193,7 +194,7 @@ function CalmHero({ list, open, pending, lastResolved }: { list: Service[]; open
 // -- the hero during an incident -------------------------------------------------------------------------
 function AiFinding({ incident, events }: { incident: Incident; events: TimelineEvent[] | undefined }) {
   const t = useT();
-  if (!incident.ai_analysis) {
+  if (!incident.ai_analysis || incident.status === "INVESTIGATING") {
     // Only a running investigation gets the spinner; an incident nobody is looking at (or one where the agent gave
     // up) must not look as if the AI were still working on it.
     const running = incident.status === "INVESTIGATING";
@@ -324,16 +325,17 @@ function IncidentHero({ incident, approval, fixApproved, list, events }: { incid
         </Eyebrow>
         <h1 className="font-display text-[clamp(2.4rem,4.6vw,4.1rem)] font-semibold leading-[1.02] tracking-[-0.035em] text-balance">{headline}</h1>
         <p className="max-w-xl text-lg leading-relaxed text-muted text-pretty">
-          {analysis?.summary || incident.description}
+          {analysis?.summary || incidentDescription(incident.description, t)}
           {others > 0 && <span> {others === 1 ? t("home.hero.othersHealthy.one") : t("home.hero.othersHealthy", { n: others })}</span>}
         </p>
         <AiFinding incident={incident} events={events} />
+        {/* While the AI investigates, the finding card above already says so; a second "investigating" box is noise. */}
         {approval ? (
           <DecisionPanel approval={approval} />
-        ) : (
+        ) : incident.status === "INVESTIGATING" ? null : (
           <Callout
             tone={stepTone}
-            icon={incident.status === "INVESTIGATING" || incident.status === "RESOLVING" ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
+            icon={incident.status === "RESOLVING" ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
             title={step.title}
             actions={<Button onClick={() => navigate(`/incidents/${incident.id}`)}>{t("home.banner.open")}</Button>}
           >

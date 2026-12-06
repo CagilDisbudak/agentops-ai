@@ -5,7 +5,7 @@ import type { Approval, Incident, IncidentStatus, ServiceStatus, Severity, Timel
 import type { CalloutTone, Step, Tone } from "@/components/ui";
 import type { MessageKey, Translate } from "@/i18n";
 import { en } from "@/i18n/en";
-import { formatNumber } from "@/lib/format";
+import { formatNumber, percentText } from "@/lib/format";
 
 // -- incident stages ----------------------------------------------------------------------------------
 const STAGE_INDEX: Record<IncidentStatus, number> = {
@@ -401,5 +401,25 @@ export function evidenceText(text: string, t: Translate): string {
   }
   const status = /^([a-z0-9-]+) status=(healthy|degraded|down|unknown)$/.exec(text);
   if (status) return t("evidence.text.status", { service: status[1]!, status: t(SERVICE_STATUS_KEYS[status[2] as ServiceStatus]) });
+  return text;
+}
+
+// -- incident descriptions ----------------------------------------------------------------------------------
+
+/** A detection rule's incident description (domain.describe) in the reader's language; manual text is kept. */
+export function incidentDescription(text: string, t: Translate): string {
+  let m: RegExpExecArray | null;
+  if ((m = /^5xx error rate ([\d.]+%) exceeded ([\d.]+%) for (\d+) consecutive checks\.$/.exec(text)))
+    return t("desc.errorRate", { value: percentText(m[1]!), threshold: percentText(m[2]!), n: m[3]! });
+  if ((m = /^Readiness probe failed for (\d+) consecutive checks\.$/.exec(text))) return t("desc.down", { n: m[1]! });
+  if ((m = /^(\d+) database connection errors within (\d+)s\.$/.exec(text))) return t("desc.db", { count: m[1]!, window: m[2]! });
+  if ((m = /^CPU (\d+%) above (\d+%) for (\d+) consecutive checks\.$/.exec(text)))
+    return t("desc.cpu", { value: percentText(m[1]!), threshold: percentText(m[2]!), n: m[3]! });
+  if ((m = /^Resident memory (\d+) MB above (\d+) MB for (\d+) consecutive checks\.$/.exec(text)))
+    return t("desc.memory", { value: m[1]!, threshold: m[2]!, n: m[3]! });
+  if ((m = /^p95 latency (\d+) ms above (\d+) ms for (\d+) consecutive checks\.$/.exec(text)))
+    return t("desc.latency", { value: m[1]!, threshold: m[2]!, n: m[3]! });
+  if ((m = /^Consumer is (\d+) messages behind \(threshold (\d+)\)\.$/.exec(text))) return t("desc.lag", { value: m[1]!, threshold: m[2]! });
+  if ((m = /^(\d+) occurrences within (\d+)s: ([\s\S]*)$/.exec(text))) return t("desc.repeated", { count: m[1]!, window: m[2]!, message: m[3]! });
   return text;
 }
