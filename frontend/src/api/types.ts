@@ -357,8 +357,8 @@ export interface AgentRunDetail extends AgentRun {
   result: {
     analysis?: RootCauseAnalysis | null;
     remediation?: RemediationPlan | null;
-    approvals?: { id: string; action: string; status: string; decided_by: string | null }[];
-    executions?: { approval_id: string; action: string; success: boolean; error: string | null }[];
+    approvals?: { id: string; action: string; parameters?: Record<string, unknown>; status: string; decided_by: string | null }[];
+    executions?: { approval_id: string; action: string; parameters?: Record<string, unknown>; success: boolean; error: string | null }[];
     verification?: { verified: boolean; services: Record<string, { verified: boolean; status?: string }> } | null;
     outcome?: string | null;
   };

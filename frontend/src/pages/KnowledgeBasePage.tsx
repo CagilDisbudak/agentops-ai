@@ -27,6 +27,7 @@ import {
   Th,
 } from "@/components/ui";
 import { formatBytes, timeAgo } from "@/lib/format";
+import { documentTitle } from "@/lib/narrative";
 import { P } from "@/lib/permissions";
 import { type MessageKey, useI18n, useT } from "@/i18n";
 
@@ -199,7 +200,7 @@ function Documents() {
                   {page.items.map((d) => (
                     <tr key={d.id}>
                       <Td className="max-w-sm">
-                        <span className="line-clamp-1 text-sm">{d.title}</span>
+                        <span className="line-clamp-1 text-sm">{documentTitle(d.title, t)}</span>
                         <span className="flex flex-wrap gap-1 pt-1">
                           {d.services.map((s) => <Badge key={s}>{s}</Badge>)}
                           {d.tags.slice(0, 4).map((t) => <Badge key={t}>{t}</Badge>)}

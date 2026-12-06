@@ -4,7 +4,7 @@ import { type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { agent, approvals, incidents, keys, reports } from "@/api/endpoints";
-import type { Incident, IncidentStatus, RemediationPlan, RootCauseAnalysis, TimelineEvent } from "@/api/types";
+import type { Approval, Incident, IncidentStatus, RemediationPlan, RootCauseAnalysis, TimelineEvent } from "@/api/types";
 import { useAuth } from "@/auth/AuthContext";
 import { ApprovalCard } from "@/components/ApprovalCard";
 import { IncidentStatusBadge, RunStatusBadge, SeverityBadge } from "@/components/badges";
@@ -41,7 +41,7 @@ import { formatDateTime, formatDuration, formatPercentWhole, formatSpan, formatT
 import { localizeAnalysis, localizePlan } from "@/lib/localize";
 import { TRANSITIONS } from "@/lib/incidents";
 import { type ReportFacts, reportText } from "@/lib/report";
-import { actionSentence, actorName, confidenceWords, evidenceCard, eventText, groupEvidence, incidentSteps, incidentTitle, nextStep, riskWords, ruleName, stageIndex, STATUS_KEYS } from "@/lib/narrative";
+import { actionSentence, actorName, confidenceWords, evidenceCard, evidenceText, eventText, groupEvidence, incidentSteps, incidentTitle, nextStep, resolutionText, riskWords, ruleName, stageIndex, STATUS_KEYS } from "@/lib/narrative";
 import { P } from "@/lib/permissions";
 import { groupPhases, milestones, type Phase, type PhaseGroup, secondsBetween, SIGNAL_EVENTS } from "@/lib/story";
 
@@ -283,6 +283,69 @@ function Details({ incident }: { incident: Incident }) {
   );
 }
 
+/**
+ * The answer to "what fixed it?" at the top of a resolved incident: the problem the AI found, the action that ran
+ * (who approved it, when, with what result) or the person's own resolution, and the verified result.
+ */
+function SolutionCard({ incident, approvals, language, onReport }: { incident: Incident; approvals: Approval[]; language: string; onReport: () => void }) {
+  const t = useT();
+  const analysis = incident.ai_analysis ? localizeAnalysis(incident.ai_analysis, language).value : null;
+  const ran = approvals.filter((a) => a.status === "executed" || a.status === "failed");
+  const verified = /Recovery verified: (.+) healthy\.$/.exec(incident.resolution_summary ?? "")?.[1];
+  const took = secondsBetween(incident.created_at, incident.resolved_at);
+  const rows: { label: string; main: string; detail?: string; tone: string }[] = [
+    {
+      label: t("solution.problem"),
+      main: analysis ? withoutPeriod(analysis.primary_hypothesis.title) : incidentTitle(incident.title, t),
+      detail: analysis ? t("incident.confidence", { n: Math.round(analysis.confidence * 100) }) : undefined,
+      tone: "bg-ai",
+    },
+    ...(ran.length > 0
+      ? ran.map((a) => ({
+          label: t("solution.done"),
+          main: actionSentence(a.action, a.parameters, t),
+          detail: t("solution.approvedRun", {
+            who: actorName(a.decided_by ?? "?", t),
+            at: a.executed_at ? formatTime(a.executed_at) : "–",
+            result: a.status === "executed" ? t("solution.succeeded") : t("solution.failed", { error: String(a.execution_result?.error ?? "–") }),
+          }),
+          tone: a.status === "executed" ? "bg-ok" : "bg-bad",
+        }))
+      : [{ label: t("solution.done"), main: t("solution.manual"), detail: incident.resolution_summary ? resolutionText(incident.resolution_summary, t) : undefined, tone: "bg-warn" }]),
+    {
+      label: t("solution.result"),
+      main: verified ? t("solution.verified", { services: verified }) : t("solution.closed"),
+      detail: took !== null ? t("solution.took", { duration: formatSpan(took) }) : undefined,
+      tone: "bg-ok",
+    },
+  ];
+  return (
+    <section className="mb-6 rounded-[18px] border border-ok/30 bg-ok/[0.05] p-5 sm:p-6" aria-labelledby="solution-title">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 id="solution-title" className="flex items-center gap-2 font-display text-xl font-semibold tracking-tight">
+          <CheckCircle2 className="size-5 text-ok" aria-hidden />
+          {t("solution.title")}
+        </h2>
+        <Button icon={<FileText />} onClick={onReport}>{t("next.resolved.action")}</Button>
+      </div>
+      <ol className="flex flex-col gap-4">
+        {rows.map((row, i) => (
+          <li key={i} className="grid grid-cols-[22px_minmax(0,1fr)] gap-x-3 sm:grid-cols-[22px_150px_minmax(0,1fr)]">
+            <span className={cn("mt-1 flex size-[22px] items-center justify-center rounded-full font-mono text-[11px] font-semibold text-primary-fg", row.tone)}>{i + 1}</span>
+            <span className="pt-0.5 text-[13px] text-muted max-sm:col-start-2">{row.label}</span>
+            <span className="min-w-0 max-sm:col-start-2">
+              <span className="block text-base font-semibold leading-snug">{row.main}</span>
+              {row.detail && <span className="mt-0.5 block text-[13px] text-muted">{row.detail}</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+const withoutPeriod = (text: string) => text.replace(/\.$/, "");
+
 // -- tabs --------------------------------------------------------------------------------------------------
 const PHASE_DOT: Record<Phase, string> = { detect: "bg-bad text-bad", investigate: "bg-ai text-ai", decide: "bg-warn text-warn", fix: "bg-ok text-ok", verify: "bg-ok text-ok" };
 
@@ -439,7 +502,7 @@ function EvidencePanel({ incident }: { incident: Incident }) {
                 <li key={e.id} className="flex items-baseline gap-3 border-b border-border px-4 py-2 last:border-b-0">
                   <Badge className="w-14 shrink-0 justify-center">{e.kind}</Badge>
                   <div className="min-w-0 flex-1">
-                    <p className="break-all font-mono text-xs">{e.summary}</p>
+                    <p className="break-all font-mono text-xs">{evidenceText(e.summary, t)}</p>
                     <p className="mt-0.5 text-xs text-muted">{e.service} · {formatDateTime(e.observed_at)}{e.ref_id ? ` · #${e.ref_id}` : ""}</p>
                   </div>
                 </li>
@@ -725,7 +788,10 @@ export default function IncidentDetailPage() {
       </Band>
 
       {/* A pending approval below already says what is needed, so the status line is shown only without one. */}
-      {pendingApprovals.length === 0 && (
+      {i.status === "RESOLVED" && (
+        <SolutionCard incident={i} approvals={incidentApprovals} language={textLanguage} onReport={() => { setTab("report"); scrollTo("details"); }} />
+      )}
+      {pendingApprovals.length === 0 && i.status !== "RESOLVED" && (
         <Callout
           className="mb-6"
           tone={step.tone}
@@ -757,7 +823,8 @@ export default function IncidentDetailPage() {
           investigating={investigate.isPending}
         />
         <div className="space-y-6">
-          {pendingApprovals.length === 0 && <ProposedFix plan={i.suggested_remediation} resolved={i.status === "RESOLVED"} applied={fixApplied} language={textLanguage} />}
+          {/* Once a fix has run, the solution card at the top already says what was done. */}
+          {pendingApprovals.length === 0 && !(i.status === "RESOLVED" && fixApplied) && <ProposedFix plan={i.suggested_remediation} resolved={i.status === "RESOLVED"} applied={fixApplied} language={textLanguage} />}
           <NextSteps analysis={i.ai_analysis} language={textLanguage} />
           <Details incident={i} />
         </div>

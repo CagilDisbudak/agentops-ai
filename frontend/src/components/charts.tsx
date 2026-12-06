@@ -11,6 +11,7 @@ import {
   YAxis,
 } from "recharts";
 
+import { useT } from "@/i18n";
 import { formatTime } from "@/lib/format";
 
 const axis = { stroke: "var(--color-muted)", fontSize: 11, tickLine: false, axisLine: false } as const;
@@ -39,6 +40,7 @@ export function TimeSeriesChart({ series, height = 220, format = (v: number) => 
   height?: number;
   format?: (value: number) => string;
 }) {
+  const t = useT();
   const rows = new Map<string, Record<string, number | string>>();
   for (const s of series) {
     for (const p of s.points) {
@@ -48,7 +50,7 @@ export function TimeSeriesChart({ series, height = 220, format = (v: number) => 
     }
   }
   const data = [...rows.values()].sort((a, b) => String(a.t).localeCompare(String(b.t)));
-  if (!data.length) return <div className="flex h-40 items-center justify-center text-xs text-muted">No samples in this window yet.</div>;
+  if (!data.length) return <div className="flex h-40 items-center justify-center text-xs text-muted">{t("chart.noSamples")}</div>;
   return (
     <ResponsiveContainer width="100%" height={height}>
       <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>

@@ -12,7 +12,7 @@ import { useI18n, useT } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { formatDateTime, timeAgo, timeUntil } from "@/lib/format";
 import { localizeApproval } from "@/lib/localize";
-import { approvalSentence, evidenceKind, incidentTitle, riskWords } from "@/lib/narrative";
+import { approvalSentence, evidenceCard, incidentTitle, riskWords } from "@/lib/narrative";
 import { P } from "@/lib/permissions";
 
 export function DecisionDialog({ approval, decision, onClose }: {
@@ -182,7 +182,7 @@ export function ApprovalCard({ approval: original, showIncident = true, textLang
             <ul className="space-y-1">
               {approval.evidence.map((e, i) => (
                 <li key={i} className="text-xs">
-                  <span className="font-medium">{evidenceKind(e.evidence_id ?? "", t)}</span> <span className="font-mono text-muted">{e.evidence_id}</span> {e.relevance}
+                  <span className="font-medium">{evidenceCard(e.evidence_id ?? "", e.relevance ?? "", t).kind}</span> <span className="font-mono text-muted">{e.evidence_id}</span> {evidenceCard(e.evidence_id ?? "", e.relevance ?? "", t).text}
                 </li>
               ))}
             </ul>

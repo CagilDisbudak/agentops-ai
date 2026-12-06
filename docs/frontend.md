@@ -54,6 +54,10 @@ frontend/
   The incident report is shown the same way (`lib/report.ts`): summary, how it was fixed (each decision and execution,
   the verified recovery) and outcome are written from the report's structured facts, the root cause and
   recommendations come from the analysis translation; the Markdown and PDF downloads stay the English record.
+  Notifications (`lib/notifications.ts`) and the evidence summaries of the detector and the evidence collector
+  (`evidenceText`) are read back from their fixed English templates the same way. Texts the server sends for its own
+  catalogue (detection rule descriptions, MCP tool descriptions, workflow stage names) have keys in the catalogs
+  (`rule.desc.*`, `tool.desc.*`, `runs.node.*`) and fall back to the server's text for anything new (`translated`).
 - **Themes:** dark (default) and light, switched with `data-theme` on `<html>` and stored in
   `localStorage["agentops.theme.v2"]` (the key was bumped when dark became the default, so earlier choices start
   over once). All colours are CSS variables in `index.css`; charts and the dependency graph use

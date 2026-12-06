@@ -30,7 +30,7 @@ import {
 import { formatDateTime, humanize, timeAgo } from "@/lib/format";
 import { ruleName, SEVERITY_KEYS } from "@/lib/narrative";
 import { P } from "@/lib/permissions";
-import { useT } from "@/i18n";
+import { translated, useT } from "@/i18n";
 
 type Tab = "ai" | "rules" | "channels" | "users";
 const SEVERITIES: Severity[] = ["low", "medium", "high", "critical"];
@@ -276,7 +276,7 @@ function RuleRow({ rule, editable }: { rule: DetectionRule; editable: boolean })
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-medium">{ruleName(rule.id, t)}</p>
-          <p className="text-sm text-muted">{rule.description}</p>
+          <p className="text-sm text-muted">{translated(`rule.desc.${rule.id}`, rule.description, t)}</p>
           <p className="mt-1 font-mono text-[11px] text-muted">{rule.id} · {rule.kind}</p>
         </div>
         <div className="flex items-center gap-3">
@@ -289,7 +289,7 @@ function RuleRow({ rule, editable }: { rule: DetectionRule; editable: boolean })
       <div className="mt-3 flex flex-wrap items-end gap-3">
         {Object.keys(rule.params).map((key) => (
           <label key={key} className="flex flex-col gap-1 text-[11px] text-muted">
-            {humanize(key)}
+            {translated(`rule.param.${key}`, humanize(key), t)}
             <Input className="h-8 w-32 text-xs" type="number" step="any" disabled={!editable} value={params[key] ?? ""} onChange={(e) => setParams({ ...params, [key]: e.target.value })} />
           </label>
         ))}

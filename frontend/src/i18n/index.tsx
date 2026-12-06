@@ -64,3 +64,9 @@ export function useT(): Translate {
 }
 
 export type { MessageKey };
+
+/** A message for a key built at run time (rule ids, tool names); text from the server when there is none. */
+export function translated(key: string, fallback: string, t: Translate): string {
+  const text = t(key as MessageKey);
+  return text === key ? fallback : text;
+}

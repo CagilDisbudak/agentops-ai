@@ -109,7 +109,7 @@ export function DependencyGraph({ topology, onSelect, selected }: {
                 {id.slice(0, 22)}
               </text>
               <text x={30} y={H / 2 + 12} fill="var(--color-muted)" fontSize={10}>
-                {node ? `${node.kind === "demo" ? t("services.kind.demo") : node.kind === "platform" ? t("services.kind.platform") : node.kind} · ${t(SERVICE_STATUS_KEYS[status as ServiceStatus] ?? "service.unknown")}` : t("graph.external")}
+                {node ? `${node.kind === "demo" ? t("services.kind.demo") : node.kind === "platform" ? t("services.kind.platform") : node.kind === "infrastructure" ? t("services.kind.infrastructure") : node.kind} · ${t(SERVICE_STATUS_KEYS[status as ServiceStatus] ?? "service.unknown")}` : t("graph.external")}
               </text>
             </g>
           );

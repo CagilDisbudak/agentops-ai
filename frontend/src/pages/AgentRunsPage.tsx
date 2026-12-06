@@ -9,8 +9,10 @@ import { RunStatusBadge } from "@/components/badges";
 import { Badge, Card, CardHeader, EmptyState, KeyValue, PageHeader, Pagination, QueryView, Select, Skeleton } from "@/components/ui";
 import { useLiveInvalidate } from "@/hooks/useLive";
 import { cn } from "@/lib/cn";
-import { formatDateTime, formatDuration, formatNumber, humanize, timeAgo } from "@/lib/format";
-import { type MessageKey, useT } from "@/i18n";
+import { formatDateTime, formatDuration, formatNumber, formatPercentWhole, humanize, timeAgo } from "@/lib/format";
+import { localizeAnalysis } from "@/lib/localize";
+import { actionSentence, actorName, SERVICE_STATUS_KEYS } from "@/lib/narrative";
+import { type MessageKey, type Translate, useI18n, useT } from "@/i18n";
 
 const LIMIT = 20;
 const STATUSES = ["running", "awaiting_approval", "completed", "failed", "timed_out", "cancelled"];
@@ -31,6 +33,13 @@ function StepIcon({ step }: { step: AgentStep }) {
   );
 }
 
+/** A workflow stage in the reader's language; unknown stages are shown as written. */
+function nodeName(name: string, t: Translate): string {
+  const key = `runs.node.${name}` as MessageKey;
+  const text = t(key);
+  return text === key ? humanize(name) : text;
+}
+
 function StepRow({ step }: { step: AgentStep }) {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -41,12 +50,12 @@ function StepRow({ step }: { step: AgentStep }) {
       <button className="flex w-full flex-wrap items-center gap-2 text-left" onClick={() => setOpen((v) => !v)}>
         {open ? <ChevronDown className="size-3.5 text-muted" /> : <ChevronRight className="size-3.5 text-muted" />}
         <span className={cn("text-sm", step.kind === "node" ? "font-medium" : "font-mono text-xs")}>
-          {step.kind === "node" ? humanize(step.name) : step.name}
+          {step.kind === "node" ? nodeName(step.name, t) : step.name}
         </span>
         <Badge>{t(`runs.kind.${step.kind}` as MessageKey)}</Badge>
-        {step.kind !== "node" && <span className="text-xs text-muted">{t("runs.inNode", { node: humanize(step.node) })}</span>}
+        {step.kind !== "node" && <span className="text-xs text-muted">{t("runs.inNode", { node: nodeName(step.node, t) })}</span>}
         <span className="ml-auto text-[11px] tabular-nums text-muted">
-          {step.duration_ms} ms{tokens ? ` · ${formatNumber(tokens)} tokens` : ""}
+          {step.duration_ms} ms{tokens ? ` · ${formatNumber(tokens)} ${t("runs.tokensShort")}` : ""}
         </span>
       </button>
       {step.error && <p className="mt-1 text-xs text-bad">{step.error}</p>}
@@ -61,7 +70,7 @@ function StepRow({ step }: { step: AgentStep }) {
 }
 
 function RunDetail({ run }: { run: AgentRunDetail }) {
-  const t = useT();
+  const { t, language } = useI18n();
   const result = run.result ?? {};
   return (
     <div className="space-y-4">
@@ -69,7 +78,7 @@ function RunDetail({ run }: { run: AgentRunDetail }) {
         <CardHeader
           title={
             <span className="flex items-center gap-2">
-              Run for <Link to={`/incidents/${run.incident_id}`} className="font-mono text-accent hover:underline">{run.incident_key ?? "incident"}</Link>
+              {t("runs.for")} <Link to={`/incidents/${run.incident_id}`} className="font-mono text-accent hover:underline">{run.incident_key ?? "incident"}</Link>
             </span>
           }
           description={`${run.trigger === "auto" ? t("runs.startedAuto") : t("runs.startedBy", { by: run.triggered_by ?? "" })} · ${formatDateTime(run.started_at)}`}
@@ -90,22 +99,22 @@ function RunDetail({ run }: { run: AgentRunDetail }) {
               <p><span className="text-muted">{t("runs.outcome")} </span>{OUTCOMES.includes(result.outcome) ? t(`runs.outcome.${result.outcome}` as MessageKey) : humanize(result.outcome)}</p>
             )}
             {result.analysis && (
-              <p><span className="text-muted">{t("runs.rootCause")} </span>{result.analysis.primary_hypothesis.title} ({Math.round(result.analysis.confidence * 100)}%)</p>
+              <p><span className="text-muted">{t("runs.rootCause")} </span>{localizeAnalysis(result.analysis, language).value.primary_hypothesis.title} ({formatPercentWhole(Math.round(result.analysis.confidence * 100))})</p>
             )}
             {(result.approvals ?? []).map((a) => (
               <p key={a.id} className="text-xs">
-                <span className="text-muted">{t("runs.approval")} </span><span className="font-mono">{a.action}</span>: {t(`approval.status.${a.status}` as MessageKey)}{a.decided_by ? ` · ${a.decided_by}` : ""}
+                <span className="text-muted">{t("runs.approval")} </span>{actionSentence(a.action, a.parameters ?? {}, t)}: {t(`approval.status.${a.status}` as MessageKey)}{a.decided_by ? ` · ${actorName(a.decided_by, t)}` : ""}
               </p>
             ))}
             {(result.executions ?? []).map((e) => (
               <p key={e.approval_id} className={cn("text-xs", e.success ? "text-ok" : "text-bad")}>
-                {t("runs.executed")} <span className="font-mono">{e.action}</span>: {e.success ? t("runs.succeeded") : e.error}
+                {t("runs.executed")} {actionSentence(e.action, e.parameters ?? {}, t)}: {e.success ? t("runs.succeeded") : e.error}
               </p>
             ))}
             {result.verification && (
               <p className={cn("text-xs", result.verification.verified ? "text-ok" : "text-bad")}>
                 {result.verification.verified ? t("runs.verified") : t("runs.notVerified")}:{" "}
-                {Object.entries(result.verification.services).map(([s, v]) => `${s} ${v.status ?? ""}`).join(", ")}
+                {Object.entries(result.verification.services).map(([s, v]) => `${s} ${v.status && v.status in SERVICE_STATUS_KEYS ? t(SERVICE_STATUS_KEYS[v.status as keyof typeof SERVICE_STATUS_KEYS]).toLocaleLowerCase(language) : v.status ?? ""}`).join(", ")}
               </p>
             )}
             {run.error && <p className="text-xs text-bad">{run.error}</p>}

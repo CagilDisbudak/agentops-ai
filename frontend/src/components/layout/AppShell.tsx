@@ -35,6 +35,7 @@ import { socket } from "@/hooks/socket";
 import { useChannel, useLiveInvalidate, useSocketState } from "@/hooks/useLive";
 import { LANGUAGES, type MessageKey, useI18n, useT } from "@/i18n";
 import { cn } from "@/lib/cn";
+import { notificationText } from "@/lib/notifications";
 import { timeAgo } from "@/lib/format";
 import { P } from "@/lib/permissions";
 import { useTheme } from "@/theme";
@@ -297,7 +298,7 @@ function LiveIndicator() {
 function NotificationBell() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const t = useT();
+  const { t, language } = useI18n();
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const inbox = useQuery({ queryKey: keys.notifications, queryFn: () => notificationsApi.inbox({ limit: 15 }) });
@@ -363,8 +364,8 @@ function NotificationBell() {
                     <Dot tone={n.read ? "neutral" : severityTone[n.severity]} />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className={cn("block truncate text-[13px]", n.read ? "text-muted" : "font-medium text-fg")}>{n.title}</span>
-                    <span className="line-clamp-2 block text-xs text-muted">{n.body}</span>
+                    <span className={cn("block truncate text-[13px]", n.read ? "text-muted" : "font-medium text-fg")}>{notificationText(n, t, language).title}</span>
+                    <span className="line-clamp-2 block text-xs text-muted">{notificationText(n, t, language).body}</span>
                   </span>
                   <span className="shrink-0 pt-0.5 font-mono text-[11px] text-muted">{timeAgo(n.created_at)}</span>
                 </button>

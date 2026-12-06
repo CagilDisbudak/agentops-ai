@@ -167,7 +167,7 @@ export default function LogExplorerPage() {
               <span>{rows.length} lines{incoming.length ? ` · ${incoming.length} streamed live` : ""}</span>
               {results.hasNextPage && (
                 <Button size="sm" variant="ghost" loading={results.isFetchingNextPage} onClick={() => void results.fetchNextPage()}>
-                  Load older
+                  {t("logs.loadOlder")}
                 </Button>
               )}
             </div>

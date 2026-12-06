@@ -10,7 +10,12 @@ from agentops.agent.evidence import Evidence
 
 
 def _fmt(value: Any, digits: int = 3) -> str:
-    return f"{value:.{digits}g}" if isinstance(value, float) else str(value)
+    """A measurement as people write it: 10000, 1500, 0.052 (never 1e+04)."""
+    if not isinstance(value, float):
+        return str(value)
+    if abs(value) >= 100:
+        return f"{value:.0f}"
+    return f"{value:.{digits}g}"
 
 
 def evidence_from_tool(tool: str, arguments: dict[str, Any], result: dict[str, Any]) -> list[Evidence]:

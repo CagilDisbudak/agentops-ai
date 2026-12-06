@@ -55,7 +55,6 @@ import {
   approvalSentence,
   evidenceCard,
   eventText,
-  humanizeActions,
   incidentTitle,
   nextStep,
   resolutionText,
@@ -64,6 +63,7 @@ import {
   SERVICE_STATUS_KEYS,
   SEVERITY_KEYS,
 } from "@/lib/narrative";
+import { notificationText } from "@/lib/notifications";
 import { P } from "@/lib/permissions";
 import { milestones, secondsBetween, SIGNAL_EVENTS, sortEvents } from "@/lib/story";
 
@@ -671,7 +671,7 @@ const ACTIVITY_TONE: Record<string, "bad" | "ok" | "warn" | "info" | "neutral"> 
 };
 
 function RecentActivity() {
-  const t = useT();
+  const { t, language } = useI18n();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const feed = useQuery({ queryKey: ["notifications", "feed"], queryFn: () => notificationsApi.inbox({ limit: 8 }) });
@@ -695,8 +695,8 @@ function RecentActivity() {
                     <span className="w-14 shrink-0 font-mono text-xs text-muted" title={timeAgo(n.created_at)}>{formatTime(n.created_at).slice(0, 5)}</span>
                     <Dot tone={ACTIVITY_TONE[n.type] ?? "neutral"} className="translate-y-[-1px]" />
                     <span className="min-w-0 flex-1 truncate">
-                      <span className="text-fg">{humanizeActions(n.title, t)}</span>
-                      <span className="text-muted"> · {humanizeActions(n.body, t)}</span>
+                      <span className="text-fg">{notificationText(n, t, language).title}</span>
+                      <span className="text-muted"> · {notificationText(n, t, language).body}</span>
                     </span>
                   </button>
                 </li>

@@ -9,7 +9,7 @@ import { Badge, Card, CardHeader, EmptyState, KeyValue, PageHeader, QueryView, S
 import { useLiveInvalidate } from "@/hooks/useLive";
 import { formatDateTime, timeAgo } from "@/lib/format";
 import { P } from "@/lib/permissions";
-import { useT } from "@/i18n";
+import { translated, useT } from "@/i18n";
 
 function ToolRow({ tool }: { tool: McpTool }) {
   const t = useT();
@@ -20,7 +20,7 @@ function ToolRow({ tool }: { tool: McpTool }) {
     <Fragment>
       <tr className="cursor-pointer hover:bg-surface-2/60" onClick={() => setOpen((v) => !v)}>
         <Td className="font-mono text-xs text-accent">{tool.name}</Td>
-        <Td className="max-w-md text-xs text-muted">{tool.description}</Td>
+        <Td className="max-w-md text-xs text-muted">{translated(`tool.desc.${tool.name}`, tool.description, t)}</Td>
         <Td><StatusText tone={tool.access === "read" ? "neutral" : "warn"}>{tool.access === "read" ? t("mcp.access.read") : t("mcp.access.write")}</StatusText></Td>
         <Td className="font-mono text-[11px]">{tool.required_scope}</Td>
         <Td>
@@ -107,7 +107,7 @@ export default function McpToolsPage() {
                 ]}
               />
               <p className="mt-4 flex items-center gap-2 text-xs text-muted">
-                <ShieldCheck className="size-4 text-ok" /> Write tools need the service-only mcp:write scope; restart, scaling and issues also need a matching single-use approval.
+                <ShieldCheck className="size-4 text-ok" /> {t("mcp.writeNote")}
               </p>
             </Card>
             <Card>

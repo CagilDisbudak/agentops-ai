@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import type { Incident, TimelineEvent } from "@/api/types";
+import type { Incident, Notification, TimelineEvent } from "@/api/types";
 import { layers } from "@/components/DependencyGraph";
 import { translate } from "@/i18n";
 import { formatBytes, formatDuration, formatPercent, formatSpan, humanize, setFormatLanguage, timeAgo, timeUntil } from "@/lib/format";
 import { TRANSITIONS } from "@/lib/incidents";
 import { localizeAnalysis, localizeApproval, localizePlan } from "@/lib/localize";
-import { actorName, evidenceCard, eventText, incidentTitle, nextStep, resolutionText, ruleName } from "@/lib/narrative";
+import { actorName, evidenceCard, evidenceText, eventText, incidentTitle, nextStep, resolutionText, ruleName } from "@/lib/narrative";
+import { notificationText } from "@/lib/notifications";
 import { hasAll, P } from "@/lib/permissions";
 import { type ReportFacts, reportText } from "@/lib/report";
 import { groupPhases, milestones } from "@/lib/story";
@@ -182,6 +183,7 @@ describe("timeline and resolution texts", () => {
 
   it("names knowledge-base evidence by its source and drops repeated headings", () => {
     expect(evidenceCard("doc:1:a", "incident: INC-0007: Database down — INC-0007: Database down", en)).toEqual({ kind: "Past incident", text: "INC-0007: Database down" });
+    expect(evidenceCard("doc:1:c", "Past incident: INC-0019: Excessive response latency on order-service — INC-0019: Excessive response latency on order-service > Timeline", tr)).toEqual({ kind: "Geçmiş olay", text: "INC-0019: order-service aşırı yanıt gecikmesi" });
     expect(evidenceCard("doc:1:b", "Runbook: Database outage — Recovery", tr)).toEqual({ kind: "Runbook", text: "Database outage — Recovery" });
     expect(evidenceCard("log:5", "[ERROR] payment-service", en)).toEqual({ kind: "Log line", text: "[ERROR] payment-service" });
   });
@@ -253,5 +255,31 @@ describe("incident report in the reader's language", () => {
   it("says when a person resolved the incident without a fix", () => {
     const manual = { ...facts, remediation: { approvals: [] }, resolution_summary: "Rolled back the deploy" };
     expect(reportText(manual, { ...incident, resolution_summary: "Rolled back the deploy" }, en, "en").fix).toEqual(["Resolved by hand: Rolled back the deploy"]);
+  });
+});
+
+describe("notifications and evidence texts in the reader's language", () => {
+  const tr = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate("tr", key, vars);
+  const en = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate("en", key, vars);
+  const note = (type: string, title: string, body: string) => ({ id: "n", type, severity: "high", title, body, incident_id: null, link: null, audience_role: null, created_at: "", read: false }) as Notification;
+
+  it("reads the notification templates back into the chosen language", () => {
+    expect(notificationText(note("incident.created", "INC-0060 opened: Database connection failures in payment-service", "High incident affecting payment-service (rule db_connection_failure)."), tr, "tr")).toEqual({
+      title: "INC-0060 açıldı: payment-service veritabanı bağlantı hataları",
+      body: "payment-service servisini etkileyen yüksek önemde olay (Veritabanı bağlantı hataları).",
+    });
+    expect(notificationText(note("remediation.executed", 'Remediation succeeded: restart_demo_service {"service": "payment-service"}', "Executed by MCP Server (approval checks)."), en, "en").title).toBe("Fix succeeded: Restart payment-service");
+    expect(notificationText(note("approval.decided", 'Approval expired: restart_demo_service {"service": "order-service"}', "Decided by system: expired"), tr, "tr").body).toBe("Onay kullanılmadan süresi doldu");
+    expect(notificationText(note("something.else", "Custom", "Text"), tr, "tr")).toEqual({ title: "Custom", body: "Text" });
+  });
+
+  it("translates the detector's and the collector's evidence summaries", () => {
+    expect(evidenceText("Excessive response latency: 2297.8 ms (threshold 1500.0 ms, 2 consecutive checks)", tr)).toBe("Aşırı yanıt gecikmesi: 2297.8 ms (eşik 1500.0 ms, art arda 2 kontrol)");
+    expect(evidenceText("order-service status=healthy", tr)).toBe("order-service durumu: Çalışıyor");
+    setFormatLanguage("tr");
+    const series = evidenceText("latency_p95_ms for order-service: latest=1e+04 max=1e+04", tr);
+    setFormatLanguage("en");
+    expect(series).toBe("order-service için Yanıt süresi p95 (ms): son 10.000, en yüksek 10.000");
+    expect(evidenceText("[ERROR] payment-service (ConnectionRefusedError)", tr)).toBe("[ERROR] payment-service (ConnectionRefusedError)");
   });
 });

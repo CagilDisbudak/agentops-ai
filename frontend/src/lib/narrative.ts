@@ -4,6 +4,8 @@
 import type { Approval, Incident, IncidentStatus, ServiceStatus, Severity, TimelineEvent } from "@/api/types";
 import type { CalloutTone, Step, Tone } from "@/components/ui";
 import type { MessageKey, Translate } from "@/i18n";
+import { en } from "@/i18n/en";
+import { formatNumber } from "@/lib/format";
 
 // -- incident stages ----------------------------------------------------------------------------------
 const STAGE_INDEX: Record<IncidentStatus, number> = {
@@ -219,10 +221,17 @@ const DOCUMENT_SOURCES: [RegExp, MessageKey][] = [
 export function evidenceCard(evidenceId: string, relevance: string, t: Translate): { kind: string; text: string } {
   if (evidenceId.startsWith("doc:")) {
     for (const [pattern, key] of DOCUMENT_SOURCES) {
-      if (pattern.test(relevance)) return { kind: t(key), text: dropRepeat(relevance.replace(pattern, "")) };
+      if (pattern.test(relevance)) return { kind: t(key), text: documentTitle(dropRepeat(relevance.replace(pattern, "").replace(/ > [^>]+$/, "")), t) };
     }
   }
-  return { kind: evidenceKind(evidenceId, t), text: relevance };
+  return { kind: evidenceKind(evidenceId, t), text: evidenceText(relevance, t) };
+}
+
+/** A knowledge-base document title; past incidents ("INC-0019: Excessive response latency on order-service") are
+ *  written in the reader's language like any incident title. */
+export function documentTitle(title: string, t: Translate): string {
+  const incident = /^(INC-\d+): (.+)$/.exec(title);
+  return incident ? `${incident[1]}: ${incidentTitle(incident[2]!, t)}` : title;
 }
 
 /** "A — A" → "A" (a section heading that only repeats the document title). */
@@ -349,4 +358,48 @@ export function resolutionText(summary: string, t: Translate): string {
     }
   });
   return t("resolution.ai", { actions: actions.join("; "), services: match[2]! });
+}
+
+// -- evidence texts --------------------------------------------------------------------------------------
+const METRIC_KEYS: Record<string, MessageKey> = {
+  request_rate: "services.chart.requests",
+  error_rate: "services.chart.errors",
+  latency_p95_ms: "services.chart.latency",
+  cpu_percent: "services.chart.cpu",
+  memory_mb: "services.chart.memory",
+  consumer_lag: "services.chart.lag",
+};
+/** Detection rules by their English name, as written into the detector's evidence summaries. */
+const RULE_BY_NAME = new Map<string, string>(Object.entries(RULE_KEYS).map(([id, key]) => [en[key], id]));
+const number = (raw: string) => (Number.isFinite(Number(raw)) ? formatNumber(Number(raw), Math.abs(Number(raw)) < 10 ? 2 : 0) : raw);
+
+/**
+ * Evidence summaries written by the detector and the evidence collector in fixed English shapes ("Excessive
+ * response latency: 2297.8 ms (threshold 1500.0 ms, 2 consecutive checks)", "latency_p95_ms for order-service:
+ * latest=1e+04 max=1e+04", "order-service status=healthy"), in the reader's language. Log lines, document titles
+ * and anything else are returned unchanged.
+ */
+export function evidenceText(text: string, t: Translate): string {
+  const breach = /^(.+): (-?[\d.]+%?)( ms| MB| messages|%)? \(threshold (-?[\d.]+%?)( ms| MB| messages|%)?, (\d+) consecutive checks\)$/.exec(text);
+  if (breach) {
+    const id = RULE_BY_NAME.get(breach[1]!);
+    if (id) {
+      const unit = (u: string | undefined) => (u ?? "").trim() === "messages" ? "" : (u ?? "");
+      return t("evidence.text.breach", {
+        rule: ruleName(id, t),
+        value: `${breach[2]!}${unit(breach[3])}`,
+        threshold: `${breach[4]!}${unit(breach[5])}`,
+        n: breach[6]!,
+      });
+    }
+  }
+  const unreachable = /^Service unreachable for (\d+) consecutive checks$/.exec(text);
+  if (unreachable) return t("evidence.text.unreachable", { n: unreachable[1]! });
+  const series = /^([a-z0-9_]+) for ([a-z0-9-]+): latest=(\S+) max=(\S+)$/.exec(text);
+  if (series && METRIC_KEYS[series[1]!]) {
+    return t("evidence.text.series", { metric: t(METRIC_KEYS[series[1]!]!), service: series[2]!, latest: number(series[3]!), max: number(series[4]!) });
+  }
+  const status = /^([a-z0-9-]+) status=(healthy|degraded|down|unknown)$/.exec(text);
+  if (status) return t("evidence.text.status", { service: status[1]!, status: t(SERVICE_STATUS_KEYS[status[2] as ServiceStatus]) });
+  return text;
 }
